@@ -38,15 +38,16 @@ object RetroGamesStorage {
             else -> return emptyList()
         }
         internalDirectory(context, key, internalPath)?.walkTopDown()
-            ?.maxDepth(maxDepth + 1)?.filter { it.isFile }
+            ?.maxDepth(maxDepth + 1)?.filter { file -> file.isFile && (key != "saves_location" || !file.relativeTo(File(context.filesDir, internalPath)).path.startsWith("Backups" + File.separator)) }
             ?.forEach { result += StoredFile(it.name, it.length(), "Memória interna") }
         storedTreeUri(context, key)?.let { uri ->
             val root = DocumentFile.fromTreeUri(context, uri)
             fun scan(folder: DocumentFile, depth: Int) {
                 if (depth > maxDepth) return
                 folder.listFiles().forEach { file ->
-                    if (file.isDirectory) scan(file, depth + 1)
-                    else file.name?.let { result += StoredFile(it, file.length(), "Pasta selecionada") }
+                    if (file.isDirectory) {
+                        if (key != "saves_location" || file.name != "Backups") scan(file, depth + 1)
+                    } else file.name?.let { result += StoredFile(it, file.length(), "Pasta selecionada") }
                 }
             }
             if (root != null && root.isDirectory) runCatching { scan(root, 0) }
