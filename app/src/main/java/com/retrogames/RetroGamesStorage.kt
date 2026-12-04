@@ -2,12 +2,13 @@ package com.retrogames
 import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
+import androidx.core.content.FileProvider
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-data class StoredFile(val name: String, val sizeBytes: Long, val source: String)
+data class StoredFile(val name: String, val sizeBytes: Long, val source: String, val uri: Uri)
 
 /** Destinos independentes para cada categoria de arquivo do RetroGames. */
 object RetroGamesStorage {
@@ -39,7 +40,7 @@ object RetroGamesStorage {
         }
         internalDirectory(context, key, internalPath)?.walkTopDown()
             ?.maxDepth(maxDepth + 1)?.filter { file -> file.isFile && (key != "saves_location" || !file.relativeTo(File(context.filesDir, internalPath)).path.startsWith("Backups" + File.separator)) }
-            ?.forEach { result += StoredFile(it.name, it.length(), "Memória interna") }
+            ?.forEach { file -> runCatching { FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file) }.getOrNull()?.let { result += StoredFile(file.name, file.length(), "Memória interna", it) } }
         storedTreeUri(context, key)?.let { uri ->
             val root = DocumentFile.fromTreeUri(context, uri)
             fun scan(folder: DocumentFile, depth: Int) {
@@ -47,7 +48,7 @@ object RetroGamesStorage {
                 folder.listFiles().forEach { file ->
                     if (file.isDirectory) {
                         if (key != "saves_location" || file.name != "Backups") scan(file, depth + 1)
-                    } else file.name?.let { result += StoredFile(it, file.length(), "Pasta selecionada") }
+                    } else file.name?.let { result += StoredFile(it, file.length(), "Pasta selecionada", file.uri) }
                 }
             }
             if (root != null && root.isDirectory) runCatching { scan(root, 0) }
