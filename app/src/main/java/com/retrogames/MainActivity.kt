@@ -30,6 +30,7 @@ private val storageCategories = listOf(
     StorageCategory("core_location", "Núcleos (cores)", "Arquivos dos núcleos de emulação."),
     StorageCategory("emulators_location", "Emuladores", "Arquivos e componentes dos emuladores."),
     StorageCategory("config_location", "Configurações", "Perfis, controles e preferências.")
+    ,StorageCategory("auxiliary_location", "Arquivos auxiliares", "Arquivos adicionais, capas, miniaturas e dados de apoio.")
 )
 
 class MainActivity : ComponentActivity() {
@@ -106,7 +107,7 @@ private fun StorageSetupScreen(
                     Text("RETROGAMES", color = Color(0xFF72E0B5), fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
                     Text(if (isEditing) "Alterar locais de armazenamento" else "Organize seus arquivos",
                         color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
-                    Text("Cada categoria tem seu próprio destino. Escolha memória interna ou uma pasta em cartão SD, pendrive ou outro armazenamento disponível.",
+                    Text("O aplicativo será instalado na memória interna do celular. Cada tipo de arquivo terá um destino independente: memória interna, cartão SD, pendrive ou outro armazenamento disponível.",
                         color = Color(0xFFB8C0D4), fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
                 }
             }
@@ -122,7 +123,7 @@ private fun StorageSetupScreen(
                 if (isEditing) {
                     OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text("Voltar sem salvar") }
                 } else {
-                    Text("Escolha os cinco destinos para concluir a configuração inicial.",
+                    Text("Escolha os seis destinos para concluir a configuração inicial. A instalação do aplicativo permanece na memória interna.",
                         color = Color(0xFF8995AA), fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp, bottom = 20.dp))
                 }
             }
