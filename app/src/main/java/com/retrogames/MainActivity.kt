@@ -29,8 +29,8 @@ private val storageCategories = listOf(
     StorageCategory("saves_location", "Saves e partidas", "Partidas salvas, estados e backups."),
     StorageCategory("core_location", "Núcleos (cores)", "Arquivos dos núcleos de emulação."),
     StorageCategory("emulators_location", "Emuladores", "Arquivos e componentes dos emuladores."),
-    StorageCategory("config_location", "Configurações", "Perfis, controles e preferências.")
-    ,StorageCategory("auxiliary_location", "Arquivos auxiliares", "Arquivos adicionais, capas, miniaturas e dados de apoio.")
+    StorageCategory("config_location", "Configurações", "Perfis, controles e preferências."),
+    StorageCategory("auxiliary_location", "Arquivos auxiliares", "Arquivos adicionais, capas, miniaturas e dados de apoio.")
 )
 
 class MainActivity : ComponentActivity() {
