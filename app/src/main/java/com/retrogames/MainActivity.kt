@@ -177,36 +177,40 @@ private fun readableSize(bytes: Long): String = when {
     else -> "%.2f GB".format(bytes / (1024.0 * 1024.0 * 1024.0))
 }
 
-private fun loadGames(context: android.content.Context): List<GameEntry> {
-    val result = mutableListOf<GameEntry>()
-    fun addFile(name: String, location: String, size: Long) {
-        val extension = name.substringAfterLast('.', "").lowercase()
-        if (extension in supportedGameExtensions) {
-            result += GameEntry(name, location, readableSize(size), systemForExtension(extension))
+private fun loadGames(context: android.content.Context): List<GameEntry> =
+    RetroGamesStorage.listFiles(context, "games_location")
+        .filter { it.name.substringAfterLast('.', "").lowercase() in supportedGameExtensions }
+        .map { file ->
+            val extension = file.name.substringAfterLast('.', "").lowercase()
+            GameEntry(file.name, file.source, readableSize(file.sizeBytes), systemForExtension(extension))
         }
-    }
-    RetroGamesStorage.internalGamesDirectory(context)?.walkTopDown()
-        ?.filter { it.isFile }?.forEach { addFile(it.name, "Memória interna", it.length()) }
+        .sortedWith(compareBy<GameEntry> { it.system }.thenBy { it.name.lowercase() })
 
-    RetroGamesStorage.gamesTreeUri(context)?.let { uri ->
-        val root = DocumentFile.fromTreeUri(context, uri)
-        fun scan(folder: DocumentFile, depth: Int) {
-            if (depth > 5) return
-            folder.listFiles().forEach { file ->
-                if (file.isDirectory) scan(file, depth + 1)
-                else if (file.name != null) addFile(file.name!!, "Pasta selecionada", file.length())
-            }
-        }
-        if (root != null && root.isDirectory) runCatching { scan(root, 0) }
+private val saveExtensions = setOf("sav", "srm", "state", "state1", "state2", "mcr", "mcd", "eep", "fla", "nv")
+private val auxiliaryExtensions = setOf("png", "jpg", "jpeg", "webp", "json", "xml", "db", "txt", "ini")
+
+private fun countFiles(context: android.content.Context, key: String, extensions: Set<String>): Int =
+    RetroGamesStorage.listFiles(context, key).count {
+        it.name.substringAfterLast('.', "").lowercase() in extensions
     }
-    return result.sortedWith(compareBy<GameEntry> { it.system }.thenBy { it.name.lowercase() })
+
+@Composable
+private fun StorageSummaryCard(title: String, count: Int, modifier: Modifier = Modifier) {
+    Card(modifier, shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF1B2030))) {
+        Column(Modifier.padding(14.dp)) {
+            Text(title, color = Color(0xFFADB7CB), fontSize = 12.sp)
+            Text(count.toString(), color = Color(0xFF72E0B5), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        }
+    }
 }
-
 @Composable
 private fun RetroGamesHome(onOpenStorage: () -> Unit) {
     val context = LocalContext.current
     var refreshToken by remember { mutableStateOf(0) }
     val games = remember(refreshToken) { loadGames(context) }
+    val saveCount = remember(refreshToken) { countFiles(context, "saves_location", saveExtensions) }
+    val auxiliaryCount = remember(refreshToken) { countFiles(context, "auxiliary_location", auxiliaryExtensions) }
     val groupedGames = games.groupBy { it.system }.toList()
 
     Surface(Modifier.fillMaxSize(), color = Color(0xFF10131C)) {
@@ -227,6 +231,12 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit) {
                         Text("Os jogos são agrupados pelo formato do arquivo. A execução depende da integração do emulador correspondente.",
                             color = Color(0xFFD5E2DF), fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp))
                     }
+                }
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StorageSummaryCard("Saves encontrados", saveCount, Modifier.weight(1f))
+                    StorageSummaryCard("Arquivos auxiliares", auxiliaryCount, Modifier.weight(1f))
                 }
             }
             item {
