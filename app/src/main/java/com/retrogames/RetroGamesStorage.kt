@@ -3,6 +3,9 @@ import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 data class StoredFile(val name: String, val sizeBytes: Long, val source: String)
 
@@ -49,6 +52,51 @@ object RetroGamesStorage {
             if (root != null && root.isDirectory) runCatching { scan(root, 0) }
         }
         return result.sortedBy { it.name.lowercase() }
+    }
+    /** Cria uma cópia de segurança dos saves no próprio destino configurado. */
+    fun createSavesBackup(context: Context): Int {
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        var copied = 0
+        val internal = internalSavesDirectory(context)
+        if (internal != null) {
+            val backupRoot = File(internal, "Backups/$stamp")
+            internal.walkTopDown().filter { it.isFile && !it.relativeTo(internal).path.startsWith("Backups${File.separator}") }.forEach { source ->
+                val relative = source.relativeTo(internal)
+                val target = File(backupRoot, relative.path)
+                target.parentFile?.mkdirs()
+                source.copyTo(target, overwrite = true)
+                copied++
+            }
+        }
+        storedTreeUri(context, "saves_location")?.let { treeUri ->
+            val root = DocumentFile.fromTreeUri(context, treeUri)
+            if (root != null && root.isDirectory) {
+                val backupRoot = root.findFile("Backups")?.takeIf { it.isDirectory } ?: root.createDirectory("Backups")
+                val targetRoot = backupRoot?.createDirectory(stamp)
+                if (targetRoot != null) {
+                    fun copyFolder(source: DocumentFile, target: DocumentFile) {
+                        source.listFiles().forEach { item ->
+                            if (item.name == "Backups") return@forEach
+                            if (item.isDirectory) {
+                                val child = item.name?.let { target.createDirectory(it) }
+                                if (child != null) copyFolder(item, child)
+                            } else if (item.isFile) {
+                                val name = item.name ?: return@forEach
+                                val output = target.createFile("application/octet-stream", name) ?: return@forEach
+                                val success = runCatching {
+                                    context.contentResolver.openInputStream(item.uri)?.use { input ->
+                                        context.contentResolver.openOutputStream(output.uri)?.use { out -> input.copyTo(out) }
+                                    } ?: error("Não foi possível abrir o arquivo")
+                                }.isSuccess
+                                if (success) copied++ else output.delete()
+                            }
+                        }
+                    }
+                    runCatching { copyFolder(root, targetRoot) }
+                }
+            }
+        }
+        return copied
     }
     private fun internalDirectory(context: Context, key: String, path: String): File? {
         if (storedLocation(context, key) != INTERNAL) return null
