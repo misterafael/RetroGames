@@ -12,11 +12,13 @@ object RetroGamesStorage {
     fun coresTreeUri(context: Context): Uri? = storedTreeUri(context, "core_location")
     fun emulatorsTreeUri(context: Context): Uri? = storedTreeUri(context, "emulators_location")
     fun configurationsTreeUri(context: Context): Uri? = storedTreeUri(context, "config_location")
+    fun auxiliaryFilesTreeUri(context: Context): Uri? = storedTreeUri(context, "auxiliary_location")
     fun internalGamesDirectory(context: Context): File? = internalDirectory(context, "games_location", "games")
     fun internalSavesDirectory(context: Context): File? = internalDirectory(context, "saves_location", "saves")
     fun internalCoresDirectory(context: Context): File? = internalDirectory(context, "core_location", "emulator/cores")
     fun internalEmulatorsDirectory(context: Context): File? = internalDirectory(context, "emulators_location", "emulators")
     fun internalConfigurationsDirectory(context: Context): File? = internalDirectory(context, "config_location", "emulator/config")
+    fun internalAuxiliaryFilesDirectory(context: Context): File? = internalDirectory(context, "auxiliary_location", "auxiliary")
     private fun internalDirectory(context: Context, key: String, path: String): File? {
         if (storedLocation(context, key) != INTERNAL) return null
         return File(context.filesDir, path).apply { mkdirs() }
