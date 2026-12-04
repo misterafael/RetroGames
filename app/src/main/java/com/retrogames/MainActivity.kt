@@ -153,9 +153,7 @@ private fun RetroGamesHome() {
                     text = "Estrutura inicial • versão 0.1.0",
                     color = Color(0xFF7F899F),
                     fontSize = 12.sp,
-                    modifier = Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .padding(vertical = 18.dp)
+                    modifier = Modifier.padding(vertical = 18.dp)
                 )
             }
         }
