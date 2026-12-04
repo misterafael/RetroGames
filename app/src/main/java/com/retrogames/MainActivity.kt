@@ -1,5 +1,4 @@
 package com.retrogames
-
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -8,32 +7,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -41,365 +20,152 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.documentfile.provider.DocumentFile
 
+private data class StorageCategory(val key: String, val title: String, val description: String)
+private val storageCategories = listOf(
+    StorageCategory("games_location", "Jogos", "ROMs e arquivos dos jogos."),
+    StorageCategory("saves_location", "Saves e partidas", "Partidas salvas, estados e backups."),
+    StorageCategory("core_location", "Núcleos (cores)", "Arquivos dos núcleos de emulação."),
+    StorageCategory("emulators_location", "Emuladores", "Arquivos e componentes dos emuladores."),
+    StorageCategory("config_location", "Configurações", "Perfis, controles e preferências.")
+)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent {
-            RetroGamesTheme {
-                RetroGamesApp()
-            }
-        }
+        setContent { MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF72E0B5), secondary = Color(0xFFFFC857), background = Color(0xFF10131C), surface = Color(0xFF1B2030))) { RetroGamesApp() } }
     }
 }
-
-@Composable
-private fun RetroGamesTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Color(0xFF72E0B5),
-            secondary = Color(0xFFFFC857),
-            background = Color(0xFF10131C),
-            surface = Color(0xFF1B2030)
-        ),
-        content = content
-    )
-}
-
-private data class GameSystem(
-    val name: String,
-    val detail: String,
-    val symbol: String
-)
-
 @Composable
 private fun RetroGamesApp() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("retrogames_storage", 0) }
     var setupComplete by remember { mutableStateOf(prefs.getBoolean("setup_complete", false)) }
-    var coreLocation by rememberSaveable {
-        mutableStateOf(prefs.getString("core_location", "") ?: "")
-    }
-    var gamesLocation by rememberSaveable {
-        mutableStateOf(prefs.getString("games_location", "") ?: "")
-    }
-    var pendingFolder by remember { mutableStateOf("") }
-
-    val folderPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocumentTree()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            runCatching {
-                context.contentResolver.takePersistableUriPermission(uri, flags)
-            }
-            if (pendingFolder == "cores") {
-                coreLocation = uri.toString()
-                prefs.edit().putString("core_location", coreLocation).apply()
-            } else if (pendingFolder == "games") {
-                gamesLocation = uri.toString()
-                prefs.edit().putString("games_location", gamesLocation).apply()
-            }
+    val locations = remember { mutableStateMapOf<String, String>().apply { storageCategories.forEach { put(it.key, prefs.getString(it.key, "") ?: "") } } }
+    var pendingCategory by remember { mutableStateOf("") }
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
+        if (uri != null && pendingCategory.isNotBlank()) {
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, flags) }
+            locations[pendingCategory] = uri.toString()
+            prefs.edit().putString(pendingCategory, uri.toString()).apply()
         }
-        pendingFolder = ""
+        pendingCategory = ""
     }
-
     if (!setupComplete) {
-        StorageSetupScreen(
-            coreLocation = coreLocation,
-            gamesLocation = gamesLocation,
-            onUseInternalCores = {
-                coreLocation = "internal"
-                prefs.edit().putString("core_location", coreLocation).apply()
-            },
-            onChooseCoresFolder = {
-                pendingFolder = "cores"
-                folderPicker.launch(null)
-            },
-            onUseInternalGames = {
-                gamesLocation = "internal"
-                prefs.edit().putString("games_location", gamesLocation).apply()
-            },
-            onChooseGamesFolder = {
-                pendingFolder = "games"
-                folderPicker.launch(null)
-            },
-            onContinue = {
-                prefs.edit()
-                    .putString("core_location", coreLocation)
-                    .putString("games_location", gamesLocation)
-                    .putBoolean("setup_complete", true)
-                    .apply()
-                setupComplete = true
-            }
-        )
-    } else {
-        RetroGamesHome()
-    }
+        StorageSetupScreen(locations, onInternal = { key -> locations[key] = "internal"; prefs.edit().putString(key, "internal").apply() }, onFolder = { key -> pendingCategory = key; folderPicker.launch(null) }, onContinue = {
+            val edit = prefs.edit()
+            locations.forEach { (key, value) -> edit.putString(key, value) }
+            edit.putBoolean("setup_complete", true).apply()
+            setupComplete = true
+        })
+    } else RetroGamesHome()
 }
-
 @Composable
-private fun StorageSetupScreen(
-    coreLocation: String,
-    gamesLocation: String,
-    onUseInternalCores: () -> Unit,
-    onChooseCoresFolder: () -> Unit,
-    onUseInternalGames: () -> Unit,
-    onChooseGamesFolder: () -> Unit,
-    onContinue: () -> Unit
-) {
-    val ready = coreLocation.isNotBlank() && gamesLocation.isNotBlank()
-
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = Color(0xFF10131C)
-    ) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
+private fun StorageSetupScreen(locations: Map<String, String>, onInternal: (String) -> Unit, onFolder: (String) -> Unit, onContinue: () -> Unit) {
+    val ready = storageCategories.all { !locations[it.key].isNullOrBlank() }
+    Surface(Modifier.fillMaxSize(), color = Color(0xFF10131C)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item {
-                Column(modifier = Modifier.padding(top = 20.dp, bottom = 4.dp)) {
-                    Text(
-                        "RETROGAMES",
-                        color = Color(0xFF72E0B5),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 3.sp
-                    )
-                    Text(
-                        "Onde guardar seus arquivos?",
-                        color = Color.White,
-                        fontSize = 25.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(top = 10.dp)
-                    )
-                    Text(
-                        "Configure os arquivos do aplicativo e a biblioteca de jogos separadamente. Você poderá escolher uma pasta na memória interna ou no cartão SD.",
-                        color = Color(0xFFB8C0D4),
-                        fontSize = 14.sp,
-                        modifier = Modifier.padding(top = 8.dp)
-                    )
+                Column(Modifier.padding(top = 18.dp, bottom = 4.dp)) {
+                    Text("RETROGAMES", color = Color(0xFF72E0B5), fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+                    Text("Organize seus arquivos", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
+                    Text("Escolha um destino independente para cada categoria. Você pode usar a memória interna, cartão SD ou pendrive compatível.", color = Color(0xFFB8C0D4), fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
                 }
             }
-            item {
-                StorageChoiceCard(
-                    title = "Núcleos e configurações",
-                    description = "Arquivos necessários para executar e configurar os emuladores.",
-                    selected = coreLocation,
-                    onInternal = onUseInternalCores,
-                    onFolder = onChooseCoresFolder
-                )
+            items(storageCategories, key = { it.key }) { category ->
+                StorageChoiceCard(category, locations[category.key].orEmpty(), { onInternal(category.key) }, { onFolder(category.key) })
             }
             item {
-                StorageChoiceCard(
-                    title = "Pasta dos jogos",
-                    description = "Local independente para suas ROMs e arquivos de jogos. Não será misturado com os núcleos nem com as configurações.",
-                    selected = gamesLocation,
-                    onInternal = onUseInternalGames,
-                    onFolder = onChooseGamesFolder
-                )
-            }
-            item {
-                Button(
-                    onClick = onContinue,
-                    enabled = ready,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF72E0B5),
-                        contentColor = Color(0xFF10131C),
-                        disabledContainerColor = Color(0xFF39434B),
-                        disabledContentColor = Color(0xFF89939B)
-                    )
-                ) {
-                    Text("Continuar", fontWeight = FontWeight.Bold)
-                }
-                Text(
-                    "Você precisa escolher os dois locais para continuar.",
-                    color = Color(0xFF8995AA),
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(top = 8.dp, bottom = 20.dp)
-                )
+                Button(onClick = onContinue, enabled = ready, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF72E0B5), contentColor = Color(0xFF10131C))) { Text("Salvar e continuar", fontWeight = FontWeight.Bold) }
+                Text("Todos os cinco destinos precisam ser escolhidos. Você poderá alterá-los depois nas configurações.", color = Color(0xFF8995AA), fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp, bottom = 20.dp))
             }
         }
     }
 }
-
 @Composable
-private fun StorageChoiceCard(
-    title: String,
-    description: String,
-    selected: String,
-    onInternal: () -> Unit,
-    onFolder: () -> Unit
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF1B2030))
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-            Text(
-                description,
-                color = Color(0xFFADB7CB),
-                fontSize = 13.sp,
-                modifier = Modifier.padding(top = 6.dp, bottom = 12.dp)
-            )
+private fun StorageChoiceCard(category: StorageCategory, selected: String, onInternal: () -> Unit, onFolder: () -> Unit) {
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF1B2030))) {
+        Column(Modifier.padding(16.dp)) {
+            Text(category.title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Text(category.description, color = Color(0xFFADB7CB), fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp, bottom = 12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = onInternal,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Memória interna", fontSize = 12.sp)
-                }
-                Button(
-                    onClick = onFolder,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Escolher pasta", fontSize = 12.sp)
-                }
+                OutlinedButton(onClick = onInternal, modifier = Modifier.weight(1f)) { Text("Memória interna", fontSize = 12.sp) }
+                Button(onClick = onFolder, modifier = Modifier.weight(1f)) { Text("Escolher pasta", fontSize = 12.sp) }
             }
-            if (selected.isNotBlank()) {
-                Text(
-                    if (selected == "internal") "Local selecionado: memória interna do aplicativo"
-                    else "Pasta selecionada: armazenamento escolhido",
-                    color = Color(0xFF72E0B5),
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(top = 10.dp)
-                )
-            } else {
-                Text(
-                    "Nenhum local selecionado",
-                    color = Color(0xFFFFC857),
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(top = 10.dp)
-                )
-            }
+            Text(when { selected.isBlank() -> "Nenhum local selecionado"; selected == "internal" -> "Selecionado: memória interna do aplicativo"; else -> "Selecionado: pasta externa escolhida" }, color = if (selected.isBlank()) Color(0xFFFFC857) else Color(0xFF72E0B5), fontSize = 12.sp, modifier = Modifier.padding(top = 9.dp))
         }
     }
 }
-
+private data class GameEntry(val name: String, val location: String, val size: String)
+private val supportedGameExtensions = setOf("zip","7z","rar","iso","cue","chd","nes","fds","sfc","smc","gba","gbc","gb","md","gen","bin","rom","n64","z64","v64","nds","3ds","cso","pbp")
+private fun readableSize(bytes: Long): String = when {
+    bytes < 1024 -> "$bytes B"
+    bytes < 1024 * 1024 -> "%.1f KB".format(bytes / 1024.0)
+    bytes < 1024L * 1024L * 1024L -> "%.1f MB".format(bytes / (1024.0 * 1024.0))
+    else -> "%.2f GB".format(bytes / (1024.0 * 1024.0 * 1024.0))
+}
+private fun loadGames(context: android.content.Context): List<GameEntry> {
+    val result = mutableListOf<GameEntry>()
+    RetroGamesStorage.internalGamesDirectory(context)?.walkTopDown()?.filter { it.isFile && it.extension.lowercase() in supportedGameExtensions }?.forEach { result += GameEntry(it.name, "Memória interna", readableSize(it.length())) }
+    RetroGamesStorage.gamesTreeUri(context)?.let { uri ->
+        val root = DocumentFile.fromTreeUri(context, uri)
+        fun scan(folder: DocumentFile, depth: Int) {
+            if (depth > 5) return
+            folder.listFiles().forEach { file ->
+                if (file.isDirectory) scan(file, depth + 1)
+                else if (file.name?.substringAfterLast('.', "")?.lowercase() in supportedGameExtensions) result += GameEntry(file.name ?: "Jogo", "Pasta selecionada", readableSize(file.length()))
+            }
+        }
+        if (root != null && root.isDirectory) runCatching { scan(root, 0) }
+    }
+    return result.sortedBy { it.name.lowercase() }
+}
 @Composable
 private fun RetroGamesHome() {
-    val systems = listOf(
-        GameSystem("Arcade", "Clássicos de fliperama", "🕹️"),
-        GameSystem("Nintendo", "Jogos clássicos de console", "🎮"),
-        GameSystem("Super Nintendo", "Aventura em 16 bits", "✨"),
-        GameSystem("Mega Drive", "Clássicos de 16 bits", "🚀"),
-        GameSystem("Game Boy", "Portáteis clássicos", "🎒"),
-        GameSystem("PlayStation", "Primeira geração", "💿")
-    )
-
-    Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF10131C)) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
+    val context = LocalContext.current
+    var refreshToken by remember { mutableIntStateOf(0) }
+    val games = remember(refreshToken) { loadGames(context) }
+    Surface(Modifier.fillMaxSize(), color = Color(0xFF10131C)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 18.dp, bottom = 8.dp)
-                ) {
-                    Text(
-                        "RETROGAMES",
-                        color = Color(0xFF72E0B5),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 3.sp
-                    )
-                    Text(
-                        "Sua coleção de clássicos",
-                        color = Color.White,
-                        fontSize = 27.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(top = 8.dp)
-                    )
-                    Text(
-                        "Uma plataforma para reunir seus jogos retrô.",
-                        color = Color(0xFFB8C0D4),
-                        fontSize = 14.sp,
-                        modifier = Modifier.padding(top = 6.dp)
-                    )
+                Column(Modifier.padding(top = 16.dp, bottom = 4.dp)) {
+                    Text("RETROGAMES", color = Color(0xFF72E0B5), fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+                    Text("Sua coleção de clássicos", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+                    Text("Biblioteca de jogos", color = Color(0xFFB8C0D4), fontSize = 14.sp, modifier = Modifier.padding(top = 5.dp))
                 }
             }
             item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF263A3A))
-                ) {
-                    Column(modifier = Modifier.padding(18.dp)) {
-                        Text("BIBLIOTECA", color = Color(0xFF72E0B5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        Text(
-                            "Seus jogos, do seu jeito",
-                            color = Color.White,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(top = 6.dp)
-                        )
-                        Text(
-                            "Os jogos ficam em uma pasta separada dos núcleos e das configurações.",
-                            color = Color(0xFFD5E2DF),
-                            fontSize = 13.sp,
-                            modifier = Modifier.padding(top = 6.dp)
-                        )
+                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF263A3A))) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("ARQUIVOS ENCONTRADOS", color = Color(0xFF72E0B5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("\${games.size} jogo(s) na pasta escolhida", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 5.dp))
+                        Text("A lista identifica arquivos de jogos. A execução dependerá da integração do emulador correspondente.", color = Color(0xFFD5E2DF), fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp))
                     }
                 }
             }
-            item {
-                Text(
-                    "SISTEMAS",
-                    color = Color.White,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
-                )
+            item { Button(onClick = { refreshToken++ }, modifier = Modifier.fillMaxWidth()) { Text("Atualizar biblioteca") } }
+            if (games.isEmpty()) {
+                item {
+                    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF1B2030))) {
+                        Column(Modifier.padding(18.dp)) {
+                            Text("Nenhum jogo encontrado ainda", color = Color.White, fontWeight = FontWeight.Bold)
+                            Text("Copie seus arquivos de jogos para a pasta escolhida e toque em Atualizar biblioteca.", color = Color(0xFFADB7CB), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+                        }
+                    }
+                }
+            } else items(games, key = { it.location + it.name }) { game ->
+                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF1B2030))) {
+                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.background(Color(0xFF293448), RoundedCornerShape(10.dp)).padding(10.dp)) { Text("🎮", fontSize = 22.sp) }
+                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                            Text(game.name, color = Color.White, fontWeight = FontWeight.SemiBold)
+                            Text("\${game.location} • \${game.size}", color = Color(0xFFADB7CB), fontSize = 12.sp)
+                        }
+                    }
+                }
             }
-            items(systems) { system -> SystemCard(system) }
-            item {
-                Text(
-                    "Estrutura inicial • versão 0.1.0",
-                    color = Color(0xFF7F899F),
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(vertical = 18.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SystemCard(system: GameSystem) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF1B2030))
-    ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .background(Color(0xFF293448), RoundedCornerShape(12.dp))
-                    .padding(12.dp)
-            ) {
-                Text(system.symbol, fontSize = 25.sp)
-            }
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(start = 14.dp)
-            ) {
-                Text(system.name, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                Text(system.detail, color = Color(0xFFADB7CB), fontSize = 13.sp)
-            }
-            Text("›", color = Color(0xFF72E0B5), fontSize = 28.sp)
+            item { Text("Jogos, saves, núcleos, emuladores e configurações usam destinos separados.", color = Color(0xFF7F899F), fontSize = 12.sp, modifier = Modifier.padding(vertical = 14.dp)) }
         }
     }
 }
