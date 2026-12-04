@@ -22,6 +22,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.documentfile.provider.DocumentFile
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private data class StorageCategory(val key: String, val title: String, val description: String)
 private val storageCategories = listOf(
@@ -208,6 +211,9 @@ private fun StorageSummaryCard(title: String, count: Int, modifier: Modifier = M
 private fun RetroGamesHome(onOpenStorage: () -> Unit) {
     val context = LocalContext.current
     var refreshToken by remember { mutableStateOf(0) }
+    var backupRunning by remember { mutableStateOf(false) }
+    var backupStatus by remember { mutableStateOf("Nenhum backup criado nesta sessão.") }
+    val scope = rememberCoroutineScope()
     val games = remember(refreshToken) { loadGames(context) }
     val saveCount = remember(refreshToken) { countFiles(context, "saves_location", saveExtensions) }
     val auxiliaryCount = remember(refreshToken) { countFiles(context, "auxiliary_location", auxiliaryExtensions) }
@@ -237,6 +243,33 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     StorageSummaryCard("Saves encontrados", saveCount, Modifier.weight(1f))
                     StorageSummaryCard("Arquivos auxiliares", auxiliaryCount, Modifier.weight(1f))
+                }
+            }
+            item {
+                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1B2030))) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("GERENCIAMENTO DE PARTIDAS", color = Color(0xFF72E0B5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("$saveCount arquivo(s) de save encontrados", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text("Crie uma cópia de segurança no próprio local de saves escolhido. Os arquivos originais não serão apagados.", color = Color(0xFFADB7CB), fontSize = 12.sp)
+                        Button(
+                            onClick = {
+                                backupRunning = true
+                                backupStatus = "Criando cópia de segurança..."
+                                scope.launch {
+                                    val copied = withContext(Dispatchers.IO) {
+                                        runCatching { RetroGamesStorage.createSavesBackup(context) }.getOrDefault(-1)
+                                    }
+                                    backupRunning = false
+                                    backupStatus = if (copied >= 0) "$copied arquivo(s) copiado(s) para Backups." else "Não foi possível concluir o backup. Verifique a permissão da pasta escolhida."
+                                    refreshToken++
+                                }
+                            },
+                            enabled = saveCount > 0 && !backupRunning,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(if (backupRunning) "Criando backup..." else "Criar backup agora") }
+                        Text(backupStatus, color = Color(0xFFADB7CB), fontSize = 12.sp)
+                    }
                 }
             }
             item {
