@@ -155,7 +155,7 @@ private fun StorageChoiceCard(category: StorageCategory, selected: String, onInt
     }
 }
 
-private data class GameEntry(val name: String, val location: String, val size: String, val system: String)
+private data class GameEntry(val name: String, val location: String, val size: String, val system: String, val uri: Uri)
 private val supportedGameExtensions = setOf("zip", "7z", "rar", "iso", "cue", "chd", "nes", "fds", "sfc", "smc",
     "gba", "gbc", "gb", "md", "gen", "bin", "rom", "n64", "z64", "v64", "nds", "3ds", "cso", "pbp")
 
@@ -185,7 +185,7 @@ private fun loadGames(context: android.content.Context): List<GameEntry> =
         .filter { it.name.substringAfterLast('.', "").lowercase() in supportedGameExtensions }
         .map { file ->
             val extension = file.name.substringAfterLast('.', "").lowercase()
-            GameEntry(file.name, file.source, readableSize(file.sizeBytes), systemForExtension(extension))
+            GameEntry(file.name, file.source, readableSize(file.sizeBytes), systemForExtension(extension), file.uri)
         }
         .sortedWith(compareBy<GameEntry> { it.system }.thenBy { it.name.lowercase() })
 
@@ -300,9 +300,24 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit) {
                                 Text("${systemGames.size}", color = Color(0xFFADB7CB), fontSize = 12.sp)
                             }
                             systemGames.forEach { game ->
-                                Column {
-                                    Text(game.name, color = Color.White, fontWeight = FontWeight.SemiBold)
-                                    Text("${game.location} • ${game.size}", color = Color(0xFFADB7CB), fontSize = 12.sp)
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(game.name, color = Color.White, fontWeight = FontWeight.SemiBold)
+                                        Text("${game.location} • ${game.size}", color = Color(0xFFADB7CB), fontSize = 12.sp)
+                                    }
+                                    OutlinedButton(onClick = {
+                                        val extension = game.name.substringAfterLast('.', "").lowercase()
+                                        val mime = when (extension) {
+                                            "zip" -> "application/zip"
+                                            "iso" -> "application/x-iso9660-image"
+                                            else -> "application/octet-stream"
+                                        }
+                                        val openIntent = Intent(Intent.ACTION_VIEW).apply {
+                                            setDataAndType(game.uri, mime)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        runCatching { context.startActivity(Intent.createChooser(openIntent, "Abrir ${game.name} com")) }
+                                    }) { Text("Abrir") }
                                 }
                             }
                         }
