@@ -78,7 +78,7 @@ private fun StorageSetupScreen(locations: Map<String, String>, onInternal: (Stri
             }
             item {
                 Button(onClick = onContinue, enabled = ready, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF72E0B5), contentColor = Color(0xFF10131C))) { Text("Salvar e continuar", fontWeight = FontWeight.Bold) }
-                Text("Todos os cinco destinos precisam ser escolhidos. Você poderá alterá-los depois nas configurações.", color = Color(0xFF8995AA), fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp, bottom = 20.dp))
+                Text("Todos os cinco destinos precisam ser escolhidos para concluir esta configuração.", color = Color(0xFF8995AA), fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp, bottom = 20.dp))
             }
         }
     }
