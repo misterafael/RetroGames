@@ -67,6 +67,9 @@ private fun RetroGamesApp() {
             storageCategories.forEach { edit.putString(it.key, selectedLocation) }
             edit.apply()
             RetroGamesStorage.initialize(context)
+            prefs.edit().putBoolean("setup_complete", true).apply()
+            setupComplete = true
+            editingLocations = false
         }
     }
 
@@ -80,18 +83,11 @@ private fun RetroGamesApp() {
                 storageCategories.forEach { edit.putString(it.key, selectedLocation) }
                 edit.apply()
                 RetroGamesStorage.initialize(context)
+                prefs.edit().putBoolean("setup_complete", true).apply()
+                setupComplete = true
+                editingLocations = false
             },
             onExternal = { folderPicker.launch(null) },
-            onContinue = {
-                if (selectedLocation.isNotBlank()) {
-                    val edit = prefs.edit()
-                    storageCategories.forEach { edit.putString(it.key, selectedLocation) }
-                    edit.putBoolean("setup_complete", true).apply()
-                    RetroGamesStorage.initialize(context)
-                    setupComplete = true
-                    editingLocations = false
-                }
-            },
             onCancel = { editingLocations = false }
         )
     } else if (showingEmulators) {
@@ -107,7 +103,6 @@ private fun StorageSetupScreen(
     isEditing: Boolean,
     onInternal: () -> Unit,
     onExternal: () -> Unit,
-    onContinue: () -> Unit,
     onCancel: () -> Unit
 ) {
     val ready = selectedLocation.isNotBlank()
@@ -119,7 +114,7 @@ private fun StorageSetupScreen(
             Button(onClick = onInternal, modifier = Modifier.fillMaxWidth()) { Text("Memória interna do aparelho") }
             OutlinedButton(onClick = onExternal, modifier = Modifier.fillMaxWidth()) { Text("Cartão SD ou USB / pendrive") }
             Text(when { selectedLocation == "internal" -> "Local escolhido: memória interna"; selectedLocation.isNotBlank() -> "Local externo escolhido"; else -> "Escolha onde criar as pastas" }, color = if (ready) Color(0xFF72E0B5) else Color(0xFFFFC857), fontSize = 13.sp, modifier = Modifier.padding(top = 14.dp, bottom = 18.dp))
-            Button(onClick = onContinue, enabled = ready, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF72E0B5), contentColor = Color(0xFF10131C))) { Text(if (isEditing) "Salvar local" else "Continuar", fontWeight = FontWeight.Bold) }
+            Text("Ao escolher o local e autorizar o acesso, as pastas serão criadas automaticamente.", color = Color(0xFFB8C0D4), fontSize = 12.sp)
             if (isEditing) TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text("Cancelar") }
         }
     }
