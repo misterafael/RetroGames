@@ -183,9 +183,14 @@ object RetroGamesStorage {
         if (sourceRoot.uri == appRoot?.uri || sourceRoot.uri == gamesFolder?.uri) return 0
 
         val supported = setOf(
-            "zip", "7z", "rar", "iso", "cue", "chd", "nes", "fds", "sfc", "smc",
-            "gba", "gbc", "gb", "md", "gen", "bin", "rom", "n64", "z64", "v64",
-            "nds", "3ds", "cso", "pbp"
+            "zip", "7z", "rar", "iso", "cue", "chd", "bin", "rom",
+            "nes", "fds", "sfc", "smc", "gb", "gbc", "gba", "n64", "z64", "v64",
+            "nds", "3ds", "3dsx", "gcm", "rvz", "ciso", "wbfs",
+            "sms", "gg", "md", "gen", "32x", "cdi", "gdi",
+            "a26", "a52", "a78", "lnx", "j64", "jag",
+            "cso", "pbp", "vpk", "pkg", "rap", "xiso", "xex",
+            "pce", "ws", "wsc", "mx1", "mx2", "dsk", "d64", "t64", "tap", "crt", "adf", "hdf", "lha",
+            "exe", "com", "bat", "img"
         )
         val sourceFiles = mutableListOf<DocumentFile>()
         fun collect(folder: DocumentFile) {
