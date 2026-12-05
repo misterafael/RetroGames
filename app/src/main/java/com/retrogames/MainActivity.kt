@@ -330,6 +330,7 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
 @Composable
 private fun EmulatorManagerScreen(onBack: () -> Unit) {
     val context = LocalContext.current
+    val installedApps = remember { EmulatorManager.findInstalledEmulators(context) }
     val packages = remember {
         mutableStateMapOf<String, String>().apply {
             EmulatorManager.platforms.forEach { put(it.key, EmulatorManager.packageFor(context, it.key)) }
@@ -346,7 +347,7 @@ private fun EmulatorManagerScreen(onBack: () -> Unit) {
                     Text("RETROGAMES", color = Color(0xFF72E0B5), fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
                     Text("Gerenciar emuladores", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
                     Text(
-                        "Associe cada sistema a um emulador que já esteja instalado. Informe o identificador do pacote Android do aplicativo. Se deixar em branco, o Android mostrará os aplicativos disponíveis para abrir o jogo.",
+                        "Escolha um emulador detectado no aparelho ou informe manualmente o pacote Android. A detecção usa nomes conhecidos; se um aplicativo não aparecer, você ainda pode configurá-lo manualmente. Se deixar em branco, o Android mostrará os aplicativos disponíveis ao abrir o jogo.",
                         color = Color(0xFFB8C0D4), fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)
                     )
                 }
@@ -368,6 +369,21 @@ private fun EmulatorManagerScreen(onBack: () -> Unit) {
                             label = { Text("Pacote Android (opcional)") },
                             placeholder = { Text("ex.: nome.do.pacote") }
                         )
+                        if (installedApps.isNotEmpty()) {
+                            Text("Emuladores detectados neste aparelho", color = Color(0xFF72E0B5), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            installedApps.forEach { app ->
+                                OutlinedButton(
+                                    onClick = {
+                                        packages[platform.key] = app.packageName
+                                        EmulatorManager.savePackage(context, platform.key, app.packageName)
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Usar ${app.label}", maxLines = 1) }
+                            }
+                        } else {
+                            Text("Nenhum emulador conhecido foi detectado. Você ainda pode informar o pacote manualmente ou usar o seletor do Android ao abrir um jogo.",
+                                color = Color(0xFFFFC857), fontSize = 12.sp)
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
                                 onClick = { EmulatorManager.savePackage(context, platform.key, packages[platform.key].orEmpty()) },
