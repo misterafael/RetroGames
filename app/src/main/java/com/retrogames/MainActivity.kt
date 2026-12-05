@@ -324,6 +324,23 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
     val auxiliaryCount = remember(refreshToken) { countFiles(context, "auxiliary_location", auxiliaryExtensions) }
     val prefsHome = remember { context.getSharedPreferences("retrogames_home", 0) }
     var searchQuery by remember { mutableStateOf("") }
+    var remoteGames by remember { mutableStateOf<List<CatalogGame>>(emptyList()) }
+    var catalogLoading by remember { mutableStateOf(false) }
+    var downloadingSlug by remember { mutableStateOf<String?>(null) }
+    var downloadStatus by remember { mutableStateOf("") }
+
+    LaunchedEffect(searchQuery) {
+        val query = searchQuery.trim()
+        if (query.isBlank()) {
+            remoteGames = emptyList()
+            catalogLoading = false
+        } else {
+            kotlinx.coroutines.delay(350)
+            catalogLoading = true
+            remoteGames = withContext(Dispatchers.IO) { GameCatalog.search(query) }
+            catalogLoading = false
+        }
+    }
     var favoritesExpanded by remember { mutableStateOf(true) }
     val favoriteIds = remember {
         mutableStateListOf<String>().apply { addAll(prefsHome.getStringSet("favorite_game_ids", emptySet()).orEmpty()) }
@@ -372,18 +389,48 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
                             modifier = Modifier.fillMaxWidth(), singleLine = true,
                             placeholder = { Text("Nome do jogo ou console") }, label = { Text("Pesquisar na biblioteca") }
                         )
-                        if (searchQuery.isNotBlank() && filteredGames.isEmpty()) {
-                            Text("Este jogo não está na sua biblioteca.", color = Color(0xFFADB7CB), fontSize = 12.sp)
-                            Button(onClick = {
-                                val query = "download legal ${searchQuery.trim()} jogo ROM homebrew"
-                                val intent = Intent(Intent.ACTION_WEB_SEARCH).putExtra("query", query)
-                                runCatching { context.startActivity(intent) }.onFailure {
-                                    val url = "https://www.google.com/search?q=" + Uri.encode(query)
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        if (searchQuery.isNotBlank()) {
+                            Text(
+                                when {
+                                    catalogLoading -> "Pesquisando catálogo de jogos..."
+                                    filteredGames.isNotEmpty() -> "${filteredGames.size} jogo(s) instalado(s)"
+                                    remoteGames.isNotEmpty() -> "${remoteGames.size} opção(ões) para baixar"
+                                    else -> "Nenhum arquivo disponível nas fontes integradas para esta busca."
+                                },
+                                color = Color(0xFF72E0B5), fontSize = 12.sp
+                            )
+                            remoteGames.filterNot { remote ->
+                                games.any { local -> local.name.substringBeforeLast(".").equals(remote.title, ignoreCase = true) }
+                            }.forEach { remote ->
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(remote.title, color = Color.White, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                                    Button(
+                                        enabled = downloadingSlug == null,
+                                        onClick = {
+                                            downloadingSlug = remote.slug
+                                            downloadStatus = "Baixando..."
+                                            scope.launch {
+                                                val result = withContext(Dispatchers.IO) {
+                                                    RetroGamesStorage.downloadGame(context, remote.downloadUrl, remote.filename)
+                                                }
+                                                downloadingSlug = null
+                                                downloadStatus = if (result != null) "Jogo salvo em RetroGames/Jogos." else "Não foi possível baixar este arquivo."
+                                                refreshToken++
+                                            }
+                                        }
+                                    ) { Text(if (downloadingSlug == remote.slug) "Baixando..." else "Baixar") }
                                 }
-                            }, modifier = Modifier.fillMaxWidth()) { Text("Baixar / pesquisar na web") }
-                        } else if ( searchQuery.isNotBlank()) {
-                            Text("${filteredGames.size} jogo(s) encontrado(s) no aparelho", color = Color(0xFF72E0B5), fontSize = 12.sp)
+                            }
+                            if (downloadStatus.isNotBlank()) {
+                                Text(downloadStatus, color = Color(0xFFADB7CB), fontSize = 11.sp)
+                            }
+                            if (remoteGames.isEmpty() && !catalogLoading) {
+                                Text("O catálogo integrado oferece jogos com licença aberta e arquivos liberados pelos autores. Nem todo título comercial tem ROM autorizada para download.", color = Color(0xFFADB7CB), fontSize = 11.sp)
+                            }
                         }
                     }
                 }
