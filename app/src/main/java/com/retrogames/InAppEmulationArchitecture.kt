@@ -150,3 +150,79 @@ object InAppEngineRegistry {
         engines.clear()
     }
 }
+
+/**
+ * Resultado seguro da identificação de plataforma pelo arquivo.
+ * Extensões compartilhadas (por exemplo .bin, .iso, .cue e .zip) nunca
+ * escolhem um núcleo arbitrariamente: exigem seleção explícita do usuário.
+ */
+sealed interface RetroPlatformMatch {
+    data class Identified(val platform: RetroPlatform) : RetroPlatformMatch
+    data class NeedsSelection(val candidates: List<RetroPlatform>) : RetroPlatformMatch
+    data object Unsupported : RetroPlatformMatch
+}
+
+object RetroPlatformResolver {
+    fun resolve(
+        fileName: String,
+        selectedPlatformId: String? = null
+    ): RetroPlatformMatch {
+        val extension = fileName.substringAfterLast('.', "").lowercase()
+        if (extension.isBlank()) return RetroPlatformMatch.Unsupported
+
+        val candidates = RetroPlatform.matchingExtension(extension)
+        if (selectedPlatformId != null) {
+            val selected = RetroPlatform.fromId(selectedPlatformId)
+                ?: return RetroPlatformMatch.NeedsSelection(candidates)
+            return if (selected in candidates) {
+                RetroPlatformMatch.Identified(selected)
+            } else {
+                RetroPlatformMatch.NeedsSelection(candidates)
+            }
+        }
+
+        return when (candidates.size) {
+            0 -> RetroPlatformMatch.Unsupported
+            1 -> RetroPlatformMatch.Identified(candidates.single())
+            else -> RetroPlatformMatch.NeedsSelection(candidates)
+        }
+    }
+}
+
+/** Resumo consultável pela interface sem confundir catálogo com núcleo instalado. */
+data class PlatformEngineStatus(
+    val platform: RetroPlatform,
+    val engineId: String?,
+    val licenseName: String?,
+    val readiness: EngineReadiness
+)
+
+fun InAppEngineRegistry.statusFor(
+    context: Context,
+    platform: RetroPlatform
+): PlatformEngineStatus {
+    val engine = engineFor(platform)
+        ?: return PlatformEngineStatus(
+            platform = platform,
+            engineId = null,
+            licenseName = null,
+            readiness = EngineReadiness(
+                ready = false,
+                message = "Núcleo interno ainda não integrado."
+            )
+        )
+    val readiness = runCatching { engine.checkReadiness(context) }
+        .getOrElse {
+            EngineReadiness(
+                ready = false,
+                message = it.message ?: "Não foi possível verificar o núcleo."
+            )
+        }
+    return PlatformEngineStatus(
+        platform = platform,
+        engineId = engine.engineId,
+        licenseName = engine.licenseName,
+        readiness = readiness
+    )
+}
+
