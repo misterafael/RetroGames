@@ -54,7 +54,7 @@ object RetroGamesStorage {
     fun downloadGame(context: Context, sourceUrl: String, originalName: String): String? {
         val parsed = runCatching { java.net.URL(sourceUrl) }.getOrNull() ?: return null
         if (parsed.protocol != "https" || parsed.host != "hh3.gbdev.io" || parsed.port !in setOf(-1, 443)) return null
-        val safeName = originalName.substringAfterLast('/').substringAfterLast('\\\\')
+        val safeName = originalName.substringAfterLast('/').substringAfterLast('\\')
             .replace(Regex("[^A-Za-z0-9._ -]"), "_").take(120)
         val extension = safeName.substringAfterLast('.', "").lowercase()
         if (safeName.isBlank() || extension !in setOf("gb", "gbc", "gba")) return null
