@@ -365,10 +365,11 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
     }
     val favoriteGames = games.filter { gameId(it) in favoriteIds }
     val recentGames = recentIds.mapNotNull { id -> games.firstOrNull { gameId(it) == id } }.take(4)
-    val filteredGames = if (searchQuery.isBlank()) games else games.filter {
-        it.name.contains(searchQuery.trim(), ignoreCase = true) || it.system.contains(searchQuery.trim(), ignoreCase = true)
+    val localSearchResults = if (searchQuery.isBlank()) emptyList() else games.filter {
+        it.name.substringBeforeLast(".", it.name).contains(searchQuery.trim(), ignoreCase = true) ||
+            it.system.contains(searchQuery.trim(), ignoreCase = true)
     }
-    val groupedGames = filteredGames.groupBy { it.system }.toList()
+    val groupedGames = if (searchQuery.isBlank()) games.groupBy { it.system }.toList() else emptyList()
 
     Surface(Modifier.fillMaxSize(), color = Color(0xFF10131C)) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -392,15 +393,32 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
                         if (searchQuery.isNotBlank()) {
                             Text(
                                 when {
-                                    catalogLoading -> "Pesquisando catálogo de jogos..."
-                                    filteredGames.isNotEmpty() -> "${filteredGames.size} jogo(s) instalado(s)"
-                                    remoteGames.isNotEmpty() -> "${remoteGames.size} opção(ões) para baixar"
-                                    else -> "Nenhum arquivo disponível nas fontes integradas para esta busca."
+                                    catalogLoading -> "Pesquisando jogos..."
+                                    localSearchResults.isNotEmpty() || remoteGames.isNotEmpty() ->
+                                        "${localSearchResults.size + remoteGames.count { remote -> localSearchResults.none { it.name.substringBeforeLast(".", it.name).equals(remote.title, ignoreCase = true) } }} resultado(s)"
+                                    else -> "Nenhum resultado encontrado nas fontes integradas."
                                 },
                                 color = Color(0xFF72E0B5), fontSize = 12.sp
                             )
+                            localSearchResults.forEach { game ->
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(game.name.substringBeforeLast(".", game.name), color = Color.White,
+                                        modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                                    Button(onClick = {
+                                        recordPlayed(game)
+                                        if (game.name.substringAfterLast(".", "").lowercase() in setOf("gb", "gbc")) onLaunchGame(game)
+                                        else EmulatorManager.openGame(context, game.uri, game.name, game.system)
+                                    }) { Text("Jogar") }
+                                }
+                            }
                             remoteGames.filterNot { remote ->
-                                games.any { local -> local.name.substringBeforeLast(".").equals(remote.title, ignoreCase = true) }
+                                localSearchResults.any { local ->
+                                    local.name.substringBeforeLast(".", local.name).equals(remote.title, ignoreCase = true)
+                                }
                             }.forEach { remote ->
                                 Row(
                                     Modifier.fillMaxWidth(),
@@ -428,8 +446,8 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
                             if (downloadStatus.isNotBlank()) {
                                 Text(downloadStatus, color = Color(0xFFADB7CB), fontSize = 11.sp)
                             }
-                            if (remoteGames.isEmpty() && !catalogLoading) {
-                                Text("O catálogo integrado oferece jogos com licença aberta e arquivos liberados pelos autores. Nem todo título comercial tem ROM autorizada para download.", color = Color(0xFFADB7CB), fontSize = 11.sp)
+                            if (remoteGames.isEmpty() && !catalogLoading && localSearchResults.isEmpty()) {
+                                Text("A busca consulta a biblioteca instalada e o catálogo remoto atualmente integrado. Outros catálogos serão adicionados nas próximas etapas.", color = Color(0xFFADB7CB), fontSize = 11.sp)
                             }
                         }
                     }
