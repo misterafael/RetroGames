@@ -59,6 +59,7 @@ private fun RetroGamesApp() {
     var setupComplete by remember { mutableStateOf(prefs.getBoolean("setup_complete", false)) }
     var editingLocations by remember { mutableStateOf(false) }
     var showingEmulators by remember { mutableStateOf(false) }
+    var selectedGameForPlayer by remember { mutableStateOf<GameEntry?>(null) }
     var selectedLocation by remember {
         mutableStateOf(prefs.getString("games_location", "") ?: "")
     }
@@ -94,10 +95,13 @@ private fun RetroGamesApp() {
             onExternal = { folderPicker.launch(null) },
             onCancel = { editingLocations = false }
         )
+    } else if (selectedGameForPlayer != null) {
+        val game = selectedGameForPlayer!!
+        SameBoyPlayerScreen(gameUri = game.uri, gameName = game.name, onBack = { selectedGameForPlayer = null })
     } else if (showingEmulators) {
         EmulatorManagerScreen(onBack = { showingEmulators = false })
     } else {
-        RetroGamesHome(onOpenStorage = { editingLocations = true }, onOpenEmulators = { showingEmulators = true })
+        RetroGamesHome(onOpenStorage = { editingLocations = true }, onOpenEmulators = { showingEmulators = true }, onLaunchGame = { selectedGameForPlayer = it })
     }
 }
 
@@ -266,7 +270,7 @@ private fun StorageSummaryCard(title: String, count: Int, modifier: Modifier = M
     }
 }
 @Composable
-private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Unit) {
+private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Unit, onLaunchGame: (GameEntry) -> Unit) {
     val context = LocalContext.current
     var refreshToken by remember { mutableStateOf(0) }
     var backupRunning by remember { mutableStateOf(false) }
@@ -443,7 +447,11 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
                                         Text("${game.location} • ${game.size}", color = Color(0xFFADB7CB), fontSize = 12.sp)
                                     }
                                     OutlinedButton(onClick = {
-                                        EmulatorManager.openGame(context, game.uri, game.name, game.system)
+                                        if (game.name.substringAfterLast(".", "").lowercase() in setOf("gb", "gbc")) {
+                                            onLaunchGame(game)
+                                        } else {
+                                            EmulatorManager.openGame(context, game.uri, game.name, game.system)
+                                        }
                                     }) { Text("Abrir") }
                                 }
                             }
