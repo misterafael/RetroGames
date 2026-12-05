@@ -129,20 +129,48 @@ private fun StorageSetupScreen(
 }
 
 private data class GameEntry(val name: String, val location: String, val size: String, val system: String, val uri: Uri)
-private val supportedGameExtensions = setOf("zip", "7z", "rar", "iso", "cue", "chd", "nes", "fds", "sfc", "smc",
-    "gba", "gbc", "gb", "md", "gen", "bin", "rom", "n64", "z64", "v64", "nds", "3ds", "cso", "pbp")
+private val supportedGameExtensions = setOf(
+    "zip", "7z", "rar", "iso", "cue", "chd", "bin", "rom",
+    "nes", "fds", "sfc", "smc", "gb", "gbc", "gba", "n64", "z64", "v64", "nds", "3ds", "3dsx", "gcm", "rvz", "ciso", "wbfs",
+    "sms", "gg", "md", "gen", "32x", "cdi", "gdi",
+    "a26", "a52", "a78", "lnx", "j64", "jag",
+    "cso", "pbp", "vpk", "pkg", "rap", "xiso", "xex",
+    "pce", "ws", "wsc", "mx1", "mx2", "dsk", "d64", "t64", "tap", "crt", "adf", "hdf", "lha",
+    "exe", "com", "bat", "img"
+)
 
 private fun systemForExtension(extension: String): String = when (extension.lowercase()) {
     "nes", "fds" -> "Nintendo / NES"
     "sfc", "smc" -> "Super Nintendo"
     "gb", "gbc" -> "Game Boy"
     "gba" -> "Game Boy Advance"
-    "md", "gen" -> "Mega Drive"
     "n64", "z64", "v64" -> "Nintendo 64"
     "nds" -> "Nintendo DS"
-    "3ds" -> "Nintendo 3DS"
-    "iso", "cue", "chd", "cso", "pbp" -> "PlayStation e discos"
+    "3ds", "3dsx" -> "Nintendo 3DS"
+    "gcm", "rvz", "ciso", "wbfs" -> "Nintendo GameCube / Wii"
+    "sms" -> "Sega Master System"
+    "gg" -> "Sega Game Gear"
+    "md", "gen" -> "Mega Drive"
+    "32x" -> "Sega 32X"
+    "cdi", "gdi" -> "Sega Dreamcast"
+    "a26" -> "Atari 2600"
+    "a52" -> "Atari 5200"
+    "a78" -> "Atari 7800"
+    "lnx" -> "Atari Lynx"
+    "j64", "jag" -> "Atari Jaguar"
+    "vpk" -> "PlayStation Vita"
+    "cso", "pbp" -> "PlayStation Portable"
+    "xiso", "xex" -> "Xbox"
+    "pce" -> "PC Engine"
+    "ws" -> "WonderSwan"
+    "wsc" -> "WonderSwan Color"
+    "mx1", "mx2" -> "MSX"
+    "d64", "t64", "tap", "crt" -> "Commodore 64"
+    "adf", "hdf", "lha" -> "Commodore Amiga"
+    "exe", "com", "bat" -> "MS-DOS / PC clássico"
+    "iso", "cue", "chd", "bin", "rom", "img", "pkg", "rap" -> "Imagem de disco / ROM — identificar plataforma"
     "zip", "7z", "rar" -> "Arquivo compactado — identificar conteúdo"
+    "dsk" -> "Disco de computador — identificar sistema"
     else -> "Outros formatos / Arcade"
 }
 
