@@ -54,6 +54,7 @@ private fun RetroGamesApp() {
     val prefs = remember { context.getSharedPreferences("retrogames_storage", 0) }
     var setupComplete by remember { mutableStateOf(prefs.getBoolean("setup_complete", false)) }
     var editingLocations by remember { mutableStateOf(false) }
+    var showingEmulators by remember { mutableStateOf(false) }
     val locations = remember {
         mutableStateMapOf<String, String>().apply {
             storageCategories.forEach { put(it.key, prefs.getString(it.key, "") ?: "") }
@@ -88,8 +89,10 @@ private fun RetroGamesApp() {
             },
             onCancel = { editingLocations = false }
         )
+    } else if (showingEmulators) {
+        EmulatorManagerScreen(onBack = { showingEmulators = false })
     } else {
-        RetroGamesHome(onOpenStorage = { editingLocations = true })
+        RetroGamesHome(onOpenStorage = { editingLocations = true }, onOpenEmulators = { showingEmulators = true })
     }
 }
 
@@ -208,7 +211,7 @@ private fun StorageSummaryCard(title: String, count: Int, modifier: Modifier = M
     }
 }
 @Composable
-private fun RetroGamesHome(onOpenStorage: () -> Unit) {
+private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Unit) {
     val context = LocalContext.current
     var refreshToken by remember { mutableStateOf(0) }
     var backupRunning by remember { mutableStateOf(false) }
@@ -275,7 +278,9 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit) {
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { refreshToken++ }, modifier = Modifier.weight(1f)) { Text("Atualizar biblioteca") }
-                    OutlinedButton(onClick = onOpenStorage, modifier = Modifier.weight(1f)) { Text("Locais de armazenamento") }
+                    OutlinedButton(onClick = onOpenStorage, modifier = Modifier.weight(1f)) { Text("Armazenamento") }
+                }
+                OutlinedButton(onClick = onOpenEmulators, modifier = Modifier.fillMaxWidth()) { Text("Gerenciar emuladores") }
                 }
             }
             if (games.isEmpty()) {
@@ -327,6 +332,75 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit) {
             item {
                 Text("Jogos, saves, núcleos, emuladores e configurações continuam em destinos independentes.",
                     color = Color(0xFF7F899F), fontSize = 12.sp, modifier = Modifier.padding(vertical = 14.dp))
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun EmulatorManagerScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val packages = remember {
+        mutableStateMapOf<String, String>().apply {
+            EmulatorManager.platforms.forEach { put(it.key, EmulatorManager.packageFor(context, it.key)) }
+        }
+    }
+    Surface(Modifier.fillMaxSize(), color = Color(0xFF10131C)) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Column(Modifier.padding(top = 12.dp, bottom = 4.dp)) {
+                    Text("RETROGAMES", color = Color(0xFF72E0B5), fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+                    Text("Gerenciar emuladores", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+                    Text(
+                        "Associe cada sistema a um emulador que já esteja instalado. Informe o identificador do pacote Android do aplicativo. Se deixar em branco, o Android mostrará os aplicativos disponíveis para abrir o jogo.",
+                        color = Color(0xFFB8C0D4), fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)
+                    )
+                }
+            }
+            items(EmulatorManager.platforms, key = { it.key }) { platform ->
+                Card(
+                    Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1B2030))
+                ) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(platform.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text(platform.description, color = Color(0xFFADB7CB), fontSize = 12.sp)
+                        OutlinedTextField(
+                            value = packages[platform.key].orEmpty(),
+                            onValueChange = { packages[platform.key] = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            label = { Text("Pacote Android (opcional)") },
+                            placeholder = { Text("ex.: nome.do.pacote") }
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { EmulatorManager.savePackage(context, platform.key, packages[platform.key].orEmpty()) },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Salvar") }
+                            OutlinedButton(
+                                onClick = {
+                                    packages[platform.key] = ""
+                                    EmulatorManager.savePackage(context, platform.key, "")
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Usar seletor Android") }
+                        }
+                    }
+                }
+            }
+            item {
+                Text(
+                    "O RetroGames não instala emuladores nem inclui jogos. A associação só direciona a abertura; a compatibilidade depende do aplicativo escolhido e do formato do arquivo.",
+                    color = Color(0xFF8995AA), fontSize = 12.sp, modifier = Modifier.padding(vertical = 10.dp)
+                )
+                OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text("Voltar à biblioteca") }
             }
         }
     }
