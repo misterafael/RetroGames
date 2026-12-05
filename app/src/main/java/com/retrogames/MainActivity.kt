@@ -47,7 +47,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = darkColorScheme(
                 primary = Color(0xFF72E0B5), secondary = Color(0xFFFFC857),
                 background = Color(0xFF10131C), surface = Color(0xFF1B2030)
-            )) { RetroGamesApp() }
+            )) { RetroGamesApp(); AppUpdateChecker() }
         }
     }
 }
