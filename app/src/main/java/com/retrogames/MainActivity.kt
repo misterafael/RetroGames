@@ -25,6 +25,7 @@ import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.zip.ZipInputStream
 import com.github.junrar.Junrar
 import org.apache.commons.compress.archivers.sevenz.SevenZFile
