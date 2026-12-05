@@ -1,0 +1,182 @@
+package com.retrogames
+
+import android.graphics.Bitmap
+import android.view.KeyEvent
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+private val playerBackground = Color(0xFF10131C)
+private val playerAccent = Color(0xFF72E0B5)
+
+/**
+ * Player interno inicial para Game Boy / Game Boy Color.
+ * O arquivo é lido pelo ContentResolver (SAF), sem caminhos arbitrários.
+ */
+@Composable
+fun SameBoyPlayerScreen(
+    gameUri: android.net.Uri,
+    gameName: String,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    val core = remember { SameBoyNative() }
+    val lock = remember { Any() }
+    var ready by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var frameBitmap by remember { mutableStateOf<Bitmap?>(null) }
+
+    DisposableEffect(core) {
+        onDispose {
+            synchronized(lock) { core.nativeClose() }
+        }
+    }
+
+    LaunchedEffect(gameUri) {
+        loading = true
+        error = null
+        val rom = withContext(Dispatchers.IO) {
+            runCatching {
+                context.contentResolver.openInputStream(gameUri)?.use { it.readBytes() }
+                    ?: error("Não foi possível ler o jogo selecionado.")
+            }.getOrElse { throw it }
+        }
+        val loaded = withContext(Dispatchers.Default) {
+            synchronized(lock) { core.nativeLoadGame(rom) }
+        }
+        ready = loaded
+        loading = false
+        if (!loaded) error = "O núcleo não conseguiu carregar este arquivo. Verifique se a ROM é GB ou GBC válida."
+    }
+
+    LaunchedEffect(ready) {
+        if (ready) {
+            while (true) {
+                val pixels = withContext(Dispatchers.Default) {
+                    synchronized(lock) {
+                        core.nativeRunFrame()
+                        core.nativeGetFrame()
+                    }
+                }
+                if (pixels != null && pixels.size == 160 * 144) {
+                    frameBitmap = Bitmap.createBitmap(pixels, 160, 144, Bitmap.Config.ARGB_8888)
+                }
+                delay(16)
+            }
+        }
+    }
+
+    fun keyForAndroid(code: Int): Int? = when (code) {
+        KeyEvent.KEYCODE_DPAD_RIGHT -> 0
+        KeyEvent.KEYCODE_DPAD_LEFT -> 1
+        KeyEvent.KEYCODE_DPAD_UP -> 2
+        KeyEvent.KEYCODE_DPAD_DOWN -> 3
+        KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_Z -> 4
+        KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_X -> 5
+        KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_SHIFT_LEFT -> 6
+        KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_ENTER -> 7
+        else -> null
+    }
+
+    Surface(Modifier.fillMaxSize(), color = playerBackground) {
+        Column(
+            Modifier.fillMaxSize().padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onBack) { Text("← Biblioteca", color = playerAccent) }
+                Spacer(Modifier.weight(1f))
+                Text("GAME BOY / COLOR", color = playerAccent, fontSize = 12.sp)
+            }
+            Text(gameName, color = Color.White, fontSize = 16.sp, maxLines = 1)
+            Box(
+                Modifier.fillMaxWidth().weight(1f)
+                    .background(Color(0xFF202A2A), CircleShape.copy(CircleShape))
+                    .padding(12.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                when {
+                    loading -> CircularProgressIndicator(color = playerAccent)
+                    error != null -> Text(error!!, color = Color(0xFFFFC857))
+                    frameBitmap != null -> Image(
+                        bitmap = frameBitmap!!.asImageBitmap(),
+                        contentDescription = "Tela do jogo $gameName",
+                        modifier = Modifier.fillMaxWidth().aspectRatio(160f / 144f)
+                    )
+                    else -> Text("Preparando jogo...", color = Color.White)
+                }
+            }
+            if (ready) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        PlayerKey("▲", 2, core, lock)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PlayerKey("◀", 1, core, lock)
+                            PlayerKey("▼", 3, core, lock)
+                            PlayerKey("▶", 0, core, lock)
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        PlayerKey("SELECT", 6, core, lock, wide = true)
+                        PlayerKey("START", 7, core, lock, wide = true)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PlayerKey("B", 5, core, lock, round = true)
+                        PlayerKey("A", 4, core, lock, round = true)
+                    }
+                }
+            }
+            Text(
+                "Controles físicos: direcional, A, B, Select e Start",
+                color = Color(0xFFADB7CB), fontSize = 11.sp
+            )
+            Spacer(Modifier.height(4.dp))
+        }
+    }
+}
+
+@Composable
+private fun PlayerKey(
+    label: String,
+    key: Int,
+    core: SameBoyNative,
+    lock: Any,
+    wide: Boolean = false,
+    round: Boolean = false
+) {
+    Box(
+        Modifier
+            .then(if (wide) Modifier.width(76.dp) else Modifier.size(if (round) 54.dp else 48.dp))
+            .height(if (wide) 38.dp else if (round) 54.dp else 48.dp)
+            .background(if (round) Color(0xFF4B2944) else Color(0xFF30394A), CircleShape)
+            .pointerInput(key) {
+                detectTapGestures(onPress = {
+                    synchronized(lock) { core.nativeSetButton(key, true) }
+                    tryAwaitRelease()
+                    synchronized(lock) { core.nativeSetButton(key, false) }
+                })
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = Color.White, fontSize = if (wide) 10.sp else 17.sp)
+    }
+}
