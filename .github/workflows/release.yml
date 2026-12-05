@@ -2,6 +2,22 @@ name: Publish signed Android release
 
 on:
   workflow_dispatch:
+    inputs:
+      tag_name:
+        description: "Identificador único da versão, por exemplo v7"
+        required: true
+        default: "v7"
+        type: string
+      version_name:
+        description: "Versão exibida no aplicativo, por exemplo 0.1.6"
+        required: true
+        default: "0.1.6"
+        type: string
+      test_release:
+        description: "Marque para publicar somente no canal de teste"
+        required: true
+        default: true
+        type: boolean
   push:
     tags:
       - "v[0-9]*"
@@ -26,13 +42,47 @@ jobs:
           test -n "$KEY_ALIAS" || (echo "::error::Missing ANDROID_KEY_ALIAS secret" && exit 1)
           test -n "$KEY_PASSWORD" || (echo "::error::Missing ANDROID_KEY_PASSWORD secret" && exit 1)
 
-      - name: Configure Git for SHA-256 repositories
-        run: git config --global init.defaultObjectFormat sha256
-
-      - name: Checkout app source
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           ref: feature/in-app-emulation-foundation
+
+      - name: Prepare release version and channel
+        env:
+          INPUT_TAG_NAME: ${{ inputs.tag_name }}
+          INPUT_VERSION_NAME: ${{ inputs.version_name }}
+          INPUT_TEST_RELEASE: ${{ inputs.test_release }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            TAG_NAME="$INPUT_TAG_NAME"
+            VERSION_NAME="$INPUT_VERSION_NAME"
+            IS_TEST="$INPUT_TEST_RELEASE"
+          else
+            TAG_NAME="$GITHUB_REF_NAME"
+            VERSION_NAME="${TAG_NAME#v}"
+            IS_TEST="false"
+          fi
+          VERSION_CODE="${TAG_NAME#v}"
+          if [[ ! "$VERSION_CODE" =~ ^[0-9]+$ ]]; then
+            echo "::error::The release tag must look like v7, v8, and so on."
+            exit 1
+          fi
+          if [[ -z "$VERSION_NAME" ]]; then
+            echo "::error::Version name is required."
+            exit 1
+          fi
+          if [[ "$IS_TEST" == "true" ]]; then
+            UPDATE_CHANNEL="test"
+          else
+            UPDATE_CHANNEL="public"
+          fi
+          {
+            echo "TAG_NAME=$TAG_NAME"
+            echo "APP_VERSION_CODE=$VERSION_CODE"
+            echo "APP_VERSION_NAME=$VERSION_NAME"
+            echo "UPDATE_CHANNEL=$UPDATE_CHANNEL"
+            echo "IS_TEST=$IS_TEST"
+            echo "RELEASE_TITLE=RetroGames $VERSION_NAME"
+          } >> "$GITHUB_ENV"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -70,13 +120,77 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: gradle assembleRelease
+        run: gradle assembleRelease -PupdateChannel="$UPDATE_CHANNEL"
 
       - name: Publish APK to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG_NAME="v6"
-          gh release create "$TAG_NAME" app/build/outputs/apk/release/app-release.apk \
-            --title "RetroGames 0.1.5" \
-            --notes "RetroGames 0.1.5. Atualização do aplicativo."
+          if [[ "$IS_TEST" == "true" ]]; then
+            gh release create "$TAG_NAME" app/build/outputs/apk/release/app-release.apk \
+              --prerelease --title "$RELEASE_TITLE" \
+              --notes "Versão de teste do RetroGames $APP_VERSION_NAME."
+          else
+            gh release create "$TAG_NAME" app/build/outputs/apk/release/app-release.apk \
+              --title "$RELEASE_TITLE" \
+              --notes "Versão pública do RetroGames $APP_VERSION_NAME."
+          fi
+          echo "RELEASE_DOWNLOAD_URL=https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG_NAME/app-release.apk" >> "$GITHUB_ENV"
+          echo "RELEASE_PAGE_URL=https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG_NAME" >> "$GITHUB_ENV"
+
+      - name: Notify Firebase subscribers
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [[ -z "$FIREBASE_SERVICE_ACCOUNT_JSON" ]]; then
+            echo "::warning::APK published, but notification was skipped. Add FIREBASE_SERVICE_ACCOUNT_JSON to repository Actions secrets."
+            exit 0
+          fi
+          python -m pip install --disable-pip-version-check google-auth requests
+          python - <<'PY'
+          import json
+          import os
+          import sys
+          import requests
+          from google.auth.transport.requests import Request
+          from google.oauth2 import service_account
+
+          service_info = json.loads(os.environ["FIREBASE_SERVICE_ACCOUNT_JSON"])
+          channel = os.environ["UPDATE_CHANNEL"]
+          topic = "retrogames-test" if channel == "test" else "retrogames-public"
+          credentials = service_account.Credentials.from_service_account_info(
+              service_info,
+              scopes=["https://www.googleapis.com/auth/firebase.messaging"]
+          )
+          credentials.refresh(Request())
+          payload = {
+              "message": {
+                  "topic": topic,
+                  "notification": {
+                      "title": "Nova atualização do RetroGames",
+                      "body": f"Versão {os.environ['APP_VERSION_NAME']} disponível. Abra o aplicativo para baixar."
+                  },
+                  "data": {
+                      "channel": channel,
+                      "version": os.environ["TAG_NAME"],
+                      "download_url": os.environ["RELEASE_DOWNLOAD_URL"],
+                      "release_url": os.environ["RELEASE_PAGE_URL"]
+                  },
+                  "android": {
+                      "priority": "high",
+                      "notification": {"click_action": "OPEN_RETROGAMES_UPDATE"}
+                  }
+              }
+          }
+          response = requests.post(
+              f"https://fcm.googleapis.com/v1/projects/{service_info['project_id']}/messages:send",
+              headers={"Authorization": f"Bearer {credentials.token}", "Content-Type": "application/json"},
+              json=payload,
+              timeout=30
+          )
+          if not response.ok:
+              print(f"::error::Firebase notification failed: HTTP {response.status_code}")
+              print(response.text[:2000])
+              sys.exit(1)
+          print(f"Notification sent to {topic} for {os.environ['TAG_NAME']}.")
+          PY
