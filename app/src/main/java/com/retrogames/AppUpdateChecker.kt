@@ -19,6 +19,7 @@ import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -113,16 +114,25 @@ fun AppUpdateChecker() {
 }
 
 private fun fetchAvailableUpdate(packageName: String, packageManager: android.content.pm.PackageManager): AvailableUpdate? {
-    val connection = (URL("https://api.github.com/repos/misterafael/RetroGames/releases/latest").openConnection() as HttpURLConnection)
+    val connection = (URL("https://api.github.com/repos/misterafael/RetroGames/releases?per_page=20").openConnection() as HttpURLConnection)
     return try {
         connection.connectTimeout = 10000
         connection.readTimeout = 10000
         connection.setRequestProperty("Accept", "application/vnd.github+json")
         connection.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
         if (connection.responseCode != HttpURLConnection.HTTP_OK) return null
-        val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-        if (json.optBoolean("draft", true) || json.optBoolean("prerelease", true)) return null
-        val tag = json.optString("tag_name")
+        val releases = JSONArray(connection.inputStream.bufferedReader().use { it.readText() })
+        val wantsTest = BuildConfig.UPDATE_CHANNEL == "test"
+        var json: JSONObject? = null
+        for (index in 0 until releases.length()) {
+            val candidate = releases.optJSONObject(index) ?: continue
+            if (!candidate.optBoolean("draft", true) && candidate.optBoolean("prerelease", false) == wantsTest) {
+                json = candidate
+                break
+            }
+        }
+        val release = json ?: return null
+        val tag = release.optString("tag_name")
         val releaseCode = tag.removePrefix("v").toLongOrNull() ?: return null
         val currentCode = if (Build.VERSION.SDK_INT >= 28) {
             packageManager.getPackageInfo(packageName, 0).longVersionCode
@@ -131,7 +141,7 @@ private fun fetchAvailableUpdate(packageName: String, packageManager: android.co
             packageManager.getPackageInfo(packageName, 0).versionCode.toLong()
         }
         if (releaseCode <= currentCode) return null
-        val assets = json.optJSONArray("assets") ?: return null
+        val assets = release.optJSONArray("assets") ?: return null
         var downloadUrl: String? = null
         for (index in 0 until assets.length()) {
             val asset = assets.optJSONObject(index) ?: continue
@@ -145,8 +155,8 @@ private fun fetchAvailableUpdate(packageName: String, packageManager: android.co
         val safeUrl = downloadUrl ?: return null
         AvailableUpdate(
             versionCode = releaseCode,
-            versionName = json.optString("name").ifBlank { tag },
-            notes = json.optString("body").take(1200).ifBlank { "Melhorias e correções." },
+            versionName = release.optString("name").ifBlank { tag },
+            notes = release.optString("body").take(1200).ifBlank { "Melhorias e correções." },
             downloadUrl = safeUrl
         )
     } catch (_: Exception) {
