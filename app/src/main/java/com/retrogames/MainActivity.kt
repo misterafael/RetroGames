@@ -47,6 +47,7 @@ private val storageCategories = listOf(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val openedFromUpdateNotification = intent?.action == "OPEN_RETROGAMES_UPDATE"
         val updateTopic = if (BuildConfig.UPDATE_CHANNEL == "test") "retrogames-test" else "retrogames-public"
         val updatePreferences = getSharedPreferences("retrogames_updates", MODE_PRIVATE)
         val previousTopic = updatePreferences.getString("update_topic", null)
@@ -63,7 +64,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = darkColorScheme(
                 primary = Color(0xFF72E0B5), secondary = Color(0xFFFFC857),
                 background = Color(0xFF10131C), surface = Color(0xFF1B2030)
-            )) { RetroGamesApp(); AppUpdateChecker() }
+            )) { RetroGamesApp(); AppUpdateChecker(startDownloadOnOpen = openedFromUpdateNotification) }
         }
     }
 }
