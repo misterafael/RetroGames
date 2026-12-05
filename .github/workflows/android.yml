@@ -18,6 +18,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # Sempre compila a ponta atual da branch principal; evita SHA de evento órfão/inacessível.
+          ref: main
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
