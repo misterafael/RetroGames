@@ -322,7 +322,36 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
     val saves = remember(refreshToken) { RetroGamesStorage.listFiles(context, "saves_location").filter { it.name.substringAfterLast(".", "").lowercase() in saveExtensions } }
     val saveCount = saves.size
     val auxiliaryCount = remember(refreshToken) { countFiles(context, "auxiliary_location", auxiliaryExtensions) }
-    val groupedGames = games.groupBy { it.system }.toList()
+    val prefsHome = remember { context.getSharedPreferences("retrogames_home", 0) }
+    var searchQuery by remember { mutableStateOf("") }
+    var favoritesExpanded by remember { mutableStateOf(true) }
+    val favoriteIds = remember {
+        mutableStateListOf<String>().apply { addAll(prefsHome.getStringSet("favorite_game_ids", emptySet()).orEmpty()) }
+    }
+    val recentIds = remember {
+        mutableStateListOf<String>().apply {
+            addAll(prefsHome.getString("recent_game_ids", "").orEmpty().split("\\n").filter { it.isNotBlank() }.take(4))
+        }
+    }
+    fun gameId(game: GameEntry) = game.uri.toString()
+    fun toggleFavorite(game: GameEntry) {
+        val id = gameId(game)
+        if (favoriteIds.contains(id)) favoriteIds.remove(id) else favoriteIds.add(id)
+        prefsHome.edit().putStringSet("favorite_game_ids", favoriteIds.toSet()).apply()
+    }
+    fun recordPlayed(game: GameEntry) {
+        val id = gameId(game)
+        recentIds.remove(id)
+        recentIds.add(0, id)
+        while (recentIds.size > 4) recentIds.removeAt(recentIds.lastIndex)
+        prefsHome.edit().putString("recent_game_ids", recentIds.joinToString("\\n")).apply()
+    }
+    val favoriteGames = games.filter { gameId(it) in favoriteIds }
+    val recentGames = recentIds.mapNotNull { id -> games.firstOrNull { gameId(it) == id } }.take(4)
+    val filteredGames = if (searchQuery.isBlank()) games else games.filter {
+        it.name.contains(searchQuery.trim(), ignoreCase = true) || it.system.contains(searchQuery.trim(), ignoreCase = true)
+    }
+    val groupedGames = filteredGames.groupBy { it.system }.toList()
 
     Surface(Modifier.fillMaxSize(), color = Color(0xFF10131C)) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -331,6 +360,82 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
                     Text("RETROGAMES", color = Color(0xFF72E0B5), fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
                     Text("Sua coleção de clássicos", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
                     Text("Biblioteca organizada por sistema", color = Color(0xFFB8C0D4), fontSize = 14.sp, modifier = Modifier.padding(top = 5.dp))
+                }
+            }
+            item {
+                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1B2030))) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("BUSCAR JOGOS", color = Color(0xFF72E0B5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        OutlinedTextField(
+                            value = searchQuery, onValueChange = { searchQuery = it },
+                            modifier = Modifier.fillMaxWidth(), singleLine = true,
+                            placeholder = { Text("Nome do jogo ou console") }, label = { Text("Pesquisar na biblioteca") }
+                        )
+                        if (searchQuery.isNotBlank() && filteredGames.isEmpty()) {
+                            Text("Este jogo não está na sua biblioteca.", color = Color(0xFFADB7CB), fontSize = 12.sp)
+                            Button(onClick = {
+                                val query = "download legal ${searchQuery.trim()} jogo ROM homebrew"
+                                val intent = Intent(Intent.ACTION_WEB_SEARCH).putExtra("query", query)
+                                runCatching { context.startActivity(intent) }.onFailure {
+                                    val url = "https://www.google.com/search?q=" + Uri.encode(query)
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                }
+                            }, modifier = Modifier.fillMaxWidth()) { Text("Baixar / pesquisar na web") }
+                        } else if ( searchQuery.isNotBlank()) {
+                            Text("${filteredGames.size} jogo(s) encontrado(s) no aparelho", color = Color(0xFF72E0B5), fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+            item {
+                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1B2030))) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("★ FAVORITOS", color = Color(0xFFFFC857), fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { favoritesExpanded = !favoritesExpanded }) { Text(if (favoritesExpanded) "⌃" else "⌄") }
+                        }
+                        if (favoritesExpanded) {
+                            if (favoriteGames.isEmpty()) Text("Seus jogos favoritos aparecerão aqui.", color = Color(0xFFADB7CB), fontSize = 12.sp)
+                            else favoriteGames.forEach { game ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(game.name, color = Color.White, fontWeight = FontWeight.SemiBold)
+                                        Text(game.system, color = Color(0xFFADB7CB), fontSize = 11.sp)
+                                    }
+                                    TextButton(onClick = {
+                                        recordPlayed(game)
+                                        if (game.name.substringAfterLast(".", "").lowercase() in setOf("gb", "gbc")) onLaunchGame(game)
+                                        else EmulatorManager.openGame(context, game.uri, game.name, game.system)
+                                    }) { Text("Jogar") }
+                                    TextButton(onClick = { toggleFavorite(game) }) { Text("★") }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            item {
+                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1B2030))) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("JOGADOS RECENTEMENTE", color = Color(0xFF72E0B5), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        if (recentGames.isEmpty()) Text("Os quatro últimos jogos que você abrir aparecerão aqui.", color = Color(0xFFADB7CB), fontSize = 12.sp)
+                        else recentGames.forEach { game ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(game.name, color = Color.White, fontWeight = FontWeight.SemiBold)
+                                    Text(game.system, color = Color(0xFFADB7CB), fontSize = 11.sp)
+                                }
+                                TextButton(onClick = {
+                                    recordPlayed(game)
+                                    if (game.name.substringAfterLast(".", "").lowercase() in setOf("gb", "gbc")) onLaunchGame(game)
+                                    else EmulatorManager.openGame(context, game.uri, game.name, game.system)
+                                }) { Text("Jogar") }
+                            }
+                        }
+                    }
                 }
             }
             item {
@@ -446,13 +551,14 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
                                         Text(game.name, color = Color.White, fontWeight = FontWeight.SemiBold)
                                         Text("${game.location} • ${game.size}", color = Color(0xFFADB7CB), fontSize = 12.sp)
                                     }
+                                    TextButton(onClick = { toggleFavorite(game) }) {
+                                        Text(if (favoriteIds.contains(gameId(game))) "★" else "☆", color = Color(0xFFFFC857), fontSize = 20.sp)
+                                    }
                                     OutlinedButton(onClick = {
-                                        if (game.name.substringAfterLast(".", "").lowercase() in setOf("gb", "gbc")) {
-                                            onLaunchGame(game)
-                                        } else {
-                                            EmulatorManager.openGame(context, game.uri, game.name, game.system)
-                                        }
-                                    }) { Text("Abrir") }
+                                        recordPlayed(game)
+                                        if (game.name.substringAfterLast(".", "").lowercase() in setOf("gb", "gbc")) onLaunchGame(game)
+                                        else EmulatorManager.openGame(context, game.uri, game.name, game.system)
+                                    }) { Text("Jogar") }
                                 }
                             }
                         }
