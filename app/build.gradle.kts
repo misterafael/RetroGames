@@ -30,5 +30,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("androidx.core:core:1.13.1")
+    implementation("org.apache.commons:commons-compress:1.27.1")
+    implementation("com.github.junrar:junrar:7.5.8")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
