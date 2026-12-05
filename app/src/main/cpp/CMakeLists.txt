@@ -24,11 +24,9 @@ target_include_directories(sameboy_core PUBLIC "${SAMEBOY_ROOT}" "${SAMEBOY_ROOT
 target_compile_features(sameboy_core PRIVATE c_std_11)
 target_compile_definitions(sameboy_core PRIVATE
     GB_INTERNAL
-    GB_DISABLE_TIMEKEEPING
-    GB_DISABLE_REWIND
-    GB_DISABLE_DEBUGGER
-    GB_DISABLE_CHEATS
-    GB_DISABLE_CHEAT_SEARCH
+    # Keep optional core features enabled: this build compiles all Core/*.c files,
+    # and disabling their headers while compiling their implementation files
+    # produces missing-type and missing-member errors.
     GB_VERSION="0.16"
     GB_COPYRIGHT_YEAR="2026"
 )
