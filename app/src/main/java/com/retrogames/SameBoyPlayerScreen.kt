@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -53,11 +54,16 @@ fun SameBoyPlayerScreen(
     LaunchedEffect(gameUri) {
         loading = true
         error = null
-        val rom = withContext(Dispatchers.IO) {
+        val romResult = withContext(Dispatchers.IO) {
             runCatching {
                 context.contentResolver.openInputStream(gameUri)?.use { it.readBytes() }
                     ?: error("Não foi possível ler o jogo selecionado.")
-            }.getOrElse { throw it }
+            }
+        }
+        val rom = romResult.getOrElse {
+            loading = false
+            error = it.message ?: "Não foi possível ler o jogo selecionado."
+            return@LaunchedEffect
         }
         val loaded = withContext(Dispatchers.Default) {
             synchronized(lock) { core.nativeLoadGame(rom) }
@@ -96,7 +102,20 @@ fun SameBoyPlayerScreen(
         else -> null
     }
 
-    Surface(Modifier.fillMaxSize(), color = playerBackground) {
+    Surface(
+        Modifier.fillMaxSize()
+            .onPreviewKeyEvent { event ->
+                val button = keyForAndroid(event.nativeKeyEvent.keyCode)
+                if (button == null) false else {
+                    synchronized(lock) {
+                        core.nativeSetButton(button, event.type == KeyEventType.KeyDown)
+                    }
+                    true
+                }
+            }
+            .focusable(),
+        color = playerBackground
+    ) {
         Column(
             Modifier.fillMaxSize().padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -110,7 +129,7 @@ fun SameBoyPlayerScreen(
             Text(gameName, color = Color.White, fontSize = 16.sp, maxLines = 1)
             Box(
                 Modifier.fillMaxWidth().weight(1f)
-                    .background(Color(0xFF202A2A), CircleShape.copy(CircleShape))
+                    .background(Color(0xFF202A2A), androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
                     .padding(12.dp),
                 contentAlignment = Alignment.Center
             ) {
