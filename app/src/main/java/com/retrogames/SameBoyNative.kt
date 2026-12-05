@@ -19,5 +19,7 @@ class SameBoyNative {
     external fun nativeGetFrameWidth(): Int
     external fun nativeGetFrameHeight(): Int
     external fun nativeSetButton(button: Int, pressed: Boolean)
+    external fun nativeGetBatterySave(): ByteArray?
+    external fun nativeLoadBatterySave(data: ByteArray): Boolean
     external fun nativeClose()
 }
