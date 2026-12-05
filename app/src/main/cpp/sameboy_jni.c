@@ -2,12 +2,34 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <stdatomic.h>
 
 #include "gb.h"
 #include "joypad.h"
 #include "model.h"
 
 static GB_gameboy_t *gameboy = NULL;
+
+#define AUDIO_RING_CAPACITY 16384u
+static GB_sample_t audio_ring[AUDIO_RING_CAPACITY];
+static _Atomic uint32_t audio_write_pos = 0;
+static _Atomic uint32_t audio_read_pos = 0;
+
+static void audio_sample_callback(GB_gameboy_t *gb, GB_sample_t *sample)
+{
+    (void) gb;
+    uint32_t write_pos = atomic_load_explicit(&audio_write_pos, memory_order_relaxed);
+    uint32_t read_pos = atomic_load_explicit(&audio_read_pos, memory_order_acquire);
+    if ((uint32_t)(write_pos - read_pos) >= AUDIO_RING_CAPACITY) return;
+    audio_ring[write_pos % AUDIO_RING_CAPACITY] = *sample;
+    atomic_store_explicit(&audio_write_pos, write_pos + 1, memory_order_release);
+}
+
+static void audio_ring_reset(void)
+{
+    atomic_store_explicit(&audio_read_pos, 0, memory_order_relaxed);
+    atomic_store_explicit(&audio_write_pos, 0, memory_order_relaxed);
+}
 
 JNIEXPORT jboolean JNICALL
 Java_com_retrogames_SameBoyNative_nativeLoadGame(JNIEnv *env, jobject thiz, jbyteArray rom)
@@ -34,6 +56,9 @@ Java_com_retrogames_SameBoyNative_nativeLoadGame(JNIEnv *env, jobject thiz, jbyt
     }
 
     GB_load_rom_from_buffer(gameboy, (const uint8_t *) bytes, (size_t) length);
+    audio_ring_reset();
+    GB_set_sample_rate(gameboy, 44100);
+    GB_apu_set_sample_callback(gameboy, audio_sample_callback);
     (*env)->ReleaseByteArrayElements(env, rom, bytes, JNI_ABORT);
     return JNI_TRUE;
 }
@@ -80,6 +105,32 @@ Java_com_retrogames_SameBoyNative_nativeSetButton(JNIEnv *env, jobject thiz, jin
     if (gameboy && button >= 0 && button < GB_KEY_MAX) {
         GB_set_key_state(gameboy, (GB_key_t) button, pressed == JNI_TRUE);
     }
+}
+
+JNIEXPORT jshortArray JNICALL
+Java_com_retrogames_SameBoyNative_nativeReadAudio(JNIEnv *env, jobject thiz, jint max_frames)
+{
+    (void) thiz;
+    if (max_frames <= 0) return NULL;
+    if (max_frames > 4096) max_frames = 4096;
+
+    uint32_t read_pos = atomic_load_explicit(&audio_read_pos, memory_order_relaxed);
+    uint32_t write_pos = atomic_load_explicit(&audio_write_pos, memory_order_acquire);
+    uint32_t available = write_pos - read_pos;
+    uint32_t frames = available < (uint32_t) max_frames ? available : (uint32_t) max_frames;
+    if (frames == 0) return NULL;
+
+    jshortArray output = (*env)->NewShortArray(env, (jsize)(frames * 2));
+    if (!output) return NULL;
+    jshort samples[8192];
+    for (uint32_t i = 0; i < frames; i++) {
+        GB_sample_t sample = audio_ring[(read_pos + i) % AUDIO_RING_CAPACITY];
+        samples[i * 2] = (jshort) sample.left;
+        samples[i * 2 + 1] = (jshort) sample.right;
+    }
+    (*env)->SetShortArrayRegion(env, output, 0, (jsize)(frames * 2), samples);
+    atomic_store_explicit(&audio_read_pos, read_pos + frames, memory_order_release);
+    return output;
 }
 
 JNIEXPORT jbyteArray JNICALL
