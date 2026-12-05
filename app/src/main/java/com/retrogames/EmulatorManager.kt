@@ -4,8 +4,9 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 
-/** Catálogo neutro de plataformas; o usuário informa o pacote do emulador que já possui. */
+/** Catálogo neutro de plataformas; o usuário pode escolher um app instalado ou informar o pacote. */
 data class EmulatorPlatform(val key: String, val title: String, val description: String)
+data class InstalledEmulator(val packageName: String, val label: String)
 
 object EmulatorManager {
     val platforms = listOf(
@@ -22,6 +23,32 @@ object EmulatorManager {
     )
 
     private fun preferenceKey(platformKey: String) = "emulator_package_$platformKey"
+
+    /** Lista apps instalados com nomes conhecidos de emuladores; a compatibilidade é validada ao abrir o jogo. */
+    fun findInstalledEmulators(context: Context): List<InstalledEmulator> {
+        val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val terms = listOf(
+            "emulator", "emulador", "retroarch", "duckstation", "ppsspp", "dolphin",
+            "citra", "lime3ds", "drastic", "melon", "lemon", "mupen", "snes9x",
+            "lemuroid", "aethersx2", "nether", "pcsx", "epsxe", "fpse", "redream",
+            "flycast", "yaba", "mame", "finalburn", "my boy", "myboy", "pizza boy",
+            "john gba", "john nes", "nostalgia", "gba.emu", "nes.emu", "snes.emu",
+            "md.emu", "arcade.emu", "classicboy", "retro game"
+        )
+        return runCatching {
+            context.packageManager.queryIntentActivities(launcherIntent, 0)
+                .mapNotNull { info ->
+                    val appInfo = info.activityInfo?.applicationInfo ?: return@mapNotNull null
+                    val label = runCatching { appInfo.loadLabel(context.packageManager).toString() }.getOrDefault("")
+                    val packageName = info.activityInfo.packageName
+                    if (label.isBlank() || terms.none {
+                            label.contains(it, ignoreCase = true) || packageName.contains(it, ignoreCase = true)
+                        }) null else InstalledEmulator(packageName, label)
+                }
+                .distinctBy { it.packageName }
+                .sortedBy { it.label.lowercase() }
+        }.getOrDefault(emptyList())
+    }
 
     fun packageFor(context: Context, platformKey: String): String =
         context.getSharedPreferences("retrogames_emulators", Context.MODE_PRIVATE)
