@@ -1,5 +1,3 @@
-val updateChannel = providers.gradleProperty("updateChannel").orElse("public").get()
-
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -16,7 +14,7 @@ android {
         targetSdk = 35
         versionCode = System.getenv("APP_VERSION_CODE")?.toIntOrNull() ?: 6
         versionName = System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "0.1.5"
-        buildConfigField("String", "UPDATE_CHANNEL", "\"$updateChannel\"")
+        buildConfigField("String", "UPDATE_CHANNEL", "\"${providers.gradleProperty("updateChannel").orElse("public").get()}\"")
         ndk { abiFilters += listOf("arm64-v8a") }
     }
     signingConfigs {
@@ -35,7 +33,7 @@ android {
             buildConfigField("String", "UPDATE_CHANNEL", "\"test\"")
         }
         getByName("release") {
-            buildConfigField("String", "UPDATE_CHANNEL", "\"$updateChannel\"")
+            buildConfigField("String", "UPDATE_CHANNEL", "\"${providers.gradleProperty("updateChannel").orElse("public").get()}\"")
             signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
         }
