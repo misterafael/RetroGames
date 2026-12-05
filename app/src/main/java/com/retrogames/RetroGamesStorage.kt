@@ -102,6 +102,66 @@ object RetroGamesStorage {
         }.getOrNull()
     }
 
+    /** Importa recursivamente os jogos de uma pasta escolhida, achatando tudo na pasta Jogos. */
+    fun importGamesFromTree(context: Context, sourceTreeUri: Uri): Int {
+        val sourceRoot = DocumentFile.fromTreeUri(context, sourceTreeUri) ?: return 0
+        if (!sourceRoot.isDirectory) return 0
+
+        val selected = selectedLocation(context)
+        val externalRoot = if (selected.isNotBlank() && selected != INTERNAL) {
+            DocumentFile.fromTreeUri(context, Uri.parse(selected))
+        } else null
+        val appRoot = externalRoot?.findFile(ROOT_FOLDER)?.takeIf { it.isDirectory }
+        val gamesFolder = appRoot?.findFile("Jogos")?.takeIf { it.isDirectory }
+        if (sourceRoot.uri == appRoot?.uri || sourceRoot.uri == gamesFolder?.uri) return 0
+
+        val supported = setOf(
+            "zip", "7z", "rar", "iso", "cue", "chd", "nes", "fds", "sfc", "smc",
+            "gba", "gbc", "gb", "md", "gen", "bin", "rom", "n64", "z64", "v64",
+            "nds", "3ds", "cso", "pbp"
+        )
+        val sourceFiles = mutableListOf<DocumentFile>()
+        fun collect(folder: DocumentFile) {
+            if (folder.uri == appRoot?.uri || folder.uri == gamesFolder?.uri) return
+            folder.listFiles().forEach { child ->
+                if (child.isDirectory) collect(child)
+                else if (child.isFile && child.name?.substringAfterLast('.', "")?.lowercase() in supported) {
+                    sourceFiles += child
+                }
+            }
+        }
+        runCatching { collect(sourceRoot) }.getOrElse { return 0 }
+
+        var copied = 0
+        sourceFiles.forEach { source ->
+            val name = source.name ?: return@forEach
+            runCatching {
+                if (selected == INTERNAL) {
+                    val destination = internalDirectory(context, "games_location") ?: return@forEach
+                    val target = uniqueFile(destination, name)
+                    val success = runCatching {
+                        context.contentResolver.openInputStream(source.uri)?.use { input ->
+                            target.outputStream().use { output -> input.copyTo(output) }
+                        } ?: error("Não foi possível ler o arquivo")
+                    }.isSuccess
+                    if (success) copied++ else target.delete()
+                } else {
+                    val destination = categoryDirectory(context, "games_location") ?: return@forEach
+                    val targetName = uniqueDocumentName(destination, name)
+                    val mime = source.type ?: "application/octet-stream"
+                    val target = destination.createFile(mime, targetName) ?: return@forEach
+                    val success = runCatching {
+                        context.contentResolver.openInputStream(source.uri)?.use { input ->
+                            context.contentResolver.openOutputStream(target.uri)?.use { output -> input.copyTo(output) }
+                        } ?: error("Não foi possível ler o arquivo")
+                    }.isSuccess
+                    if (success) copied++ else target.delete()
+                }
+            }
+        }
+        return copied
+    }
+
     private fun queryDisplayName(context: Context, uri: Uri): String? {
         context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
             if (cursor.moveToFirst()) {
