@@ -125,7 +125,7 @@ object RetroGamesStorage {
             if (folder.uri == appRoot?.uri || folder.uri == gamesFolder?.uri) return
             folder.listFiles().forEach { child ->
                 if (child.isDirectory) collect(child)
-                else if (child.isFile && child.name?.substringAfterLast('.', "")?.lowercase() in supported) {
+                else if (child.isFile && child.name?.substringAfterLast('.', "")?.lowercase()?.let { it in supported } == true) {
                     sourceFiles += child
                 }
             }
