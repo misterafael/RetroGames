@@ -16,17 +16,17 @@ if(NOT sameboy_POPULATED)
     FetchContent_Populate(sameboy)
 endif()
 
-# mGBA is built as an isolated static core for the GBA JNI bridge.
-# Pin the exact upstream revision so builds are reproducible. The app remains
-# proprietary, while mGBA and any modifications to MPL-covered files remain
-# available under MPL-2.0 with the required notices and source offer.
+# Build the pinned mGBA GBA core and the feature support it references.
+# MINIMAL_CORE must stay disabled: the GBA core calls the video proxy/logger
+# implementation in src/feature, which is excluded by MINIMAL_CORE.
 set(LIBMGBA_ONLY ON CACHE BOOL "" FORCE)
 set(BUILD_STATIC ON CACHE BOOL "" FORCE)
 set(BUILD_SHARED OFF CACHE BOOL "" FORCE)
 set(SKIP_LIBRARY OFF CACHE BOOL "" FORCE)
 set(M_CORE_GBA ON CACHE BOOL "" FORCE)
 set(M_CORE_GB OFF CACHE BOOL "" FORCE)
-set(MINIMAL_CORE ON CACHE BOOL "" FORCE)
+set(MINIMAL_CORE OFF CACHE BOOL "" FORCE)
+set(ENABLE_EXTRA ON CACHE BOOL "" FORCE)
 set(ENABLE_DEBUGGERS OFF CACHE BOOL "" FORCE)
 set(ENABLE_SCRIPTING OFF CACHE BOOL "" FORCE)
 set(DISABLE_DEPS ON CACHE BOOL "" FORCE)
@@ -62,11 +62,11 @@ target_compile_options(sameboy_core PRIVATE -Wno-deprecated-declarations)
 add_library(retrogames_emulation SHARED sameboy_jni.c mgba_gba_jni.c)
 target_include_directories(retrogames_emulation PRIVATE "${SAMEBOY_ROOT}" "${SAMEBOY_ROOT}/Core")
 target_compile_features(retrogames_emulation PRIVATE c_std_11)
-# Keep mGBA's public struct layout feature macros consistent in the JNI bridge.
+# Match the public mGBA core struct configuration (MINIMAL_CORE is disabled).
 target_compile_definitions(retrogames_emulation PRIVATE
-    MINIMAL_CORE
     ENABLE_VFS
     ENABLE_DIRECTORIES
+    ENABLE_EXTRA
     M_CORE_GBA
 )
 target_link_libraries(retrogames_emulation PRIVATE sameboy_core mgba android log)
