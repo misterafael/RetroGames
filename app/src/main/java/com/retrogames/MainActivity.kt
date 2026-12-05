@@ -231,6 +231,16 @@ private fun countFiles(context: android.content.Context, key: String, extensions
         it.name.substringAfterLast('.', "").lowercase() in extensions
     }
 
+private fun openSaveFile(context: android.content.Context, file: StoredFile) {
+    val intent = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(file.uri, "application/octet-stream")
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    runCatching {
+        context.startActivity(Intent.createChooser(intent, "Enviar partida para um emulador compatível"))
+    }
+}
+
 @Composable
 private fun StorageSummaryCard(title: String, count: Int, modifier: Modifier = Modifier) {
     Card(modifier, shape = RoundedCornerShape(16.dp),
@@ -250,6 +260,8 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
     val scope = rememberCoroutineScope()
     var importStatus by remember { mutableStateOf("Adicione jogos; todos serão copiados diretamente para a pasta Jogos.") }
     var importing by remember { mutableStateOf(false) }
+    var importingSaves by remember { mutableStateOf(false) }
+    var saveImportStatus by remember { mutableStateOf("Você pode trazer para cá partidas exportadas pelos emuladores.") }
     val gamePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) {
             importing = true
@@ -261,8 +273,20 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
             }
         }
     }
+    val savePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
+            importingSaves = true
+            scope.launch {
+                val result = withContext(Dispatchers.IO) { uris.mapNotNull { RetroGamesStorage.importSave(context, it) } }
+                importingSaves = false
+                saveImportStatus = "${result.size} partida(s) importada(s) para RetroGames/Saves. Formatos não reconhecidos foram ignorados."
+                refreshToken++
+            }
+        }
+    }
     val games = remember(refreshToken) { loadGames(context) }
-    val saveCount = remember(refreshToken) { countFiles(context, "saves_location", saveExtensions) }
+    val saves = remember(refreshToken) { RetroGamesStorage.listFiles(context, "saves_location").filter { it.name.substringAfterLast(".", "").lowercase() in saveExtensions } }
+    val saveCount = saves.size
     val auxiliaryCount = remember(refreshToken) { countFiles(context, "auxiliary_location", auxiliaryExtensions) }
     val groupedGames = games.groupBy { it.system }.toList()
 
@@ -298,7 +322,27 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("GERENCIAMENTO DE PARTIDAS", color = Color(0xFF72E0B5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         Text("$saveCount arquivo(s) de save encontrados", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                        Text("Crie uma cópia de segurança no próprio local de saves escolhido. Os arquivos originais não serão apagados.", color = Color(0xFFADB7CB), fontSize = 12.sp)
+                        Text("As partidas ficam centralizadas em RetroGames/Saves, no dispositivo escolhido. Importe aqui saves exportados pelo emulador; os arquivos originais não serão apagados.", color = Color(0xFFADB7CB), fontSize = 12.sp)
+                        OutlinedButton(
+                            onClick = { savePicker.launch(arrayOf("*/*")) },
+                            enabled = !importingSaves,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(if (importingSaves) "Importando partidas..." else "Importar partidas do emulador") }
+                        Text(saveImportStatus, color = Color(0xFFADB7CB), fontSize = 12.sp)
+                        if (saves.isNotEmpty()) {
+                            Text("PARTIDAS DISPONÍVEIS", color = Color(0xFF72E0B5), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            saves.take(20).forEach { save ->
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(save.name, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        Text("${save.location} • ${readableSize(save.sizeBytes)}", color = Color(0xFFADB7CB), fontSize = 10.sp)
+                                    }
+                                    TextButton(onClick = { openSaveFile(context, save) }) { Text("Enviar") }
+                                }
+                            }
+                            if (saves.size > 20) Text("Mostrando as primeiras 20 partidas.", color = Color(0xFFADB7CB), fontSize = 11.sp)
+                        }
+                        Text("A transferência depende de o emulador aceitar esse formato pelo Android. Para gravação automática diretamente nesta pasta, o próprio emulador precisa permitir escolher o diretório de saves; nem todos oferecem essa integração.", color = Color(0xFFFFC857), fontSize = 11.sp)
                         Button(
                             onClick = {
                                 backupRunning = true
