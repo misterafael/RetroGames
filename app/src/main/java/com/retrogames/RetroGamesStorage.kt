@@ -114,6 +114,86 @@ object RetroGamesStorage {
         }.getOrNull()
     }
 
+    /** Nome estável por ROM: saves de jogos diferentes nunca colidem, mesmo com títulos iguais. */
+    private fun sameBoySaveFileName(gameName: String, romBytes: ByteArray): String {
+        val base = gameName.substringBeforeLast('.', gameName)
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .trim('_')
+            .take(48)
+            .ifBlank { "GameBoy" }
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(romBytes)
+            .take(8)
+            .joinToString("") { "%02x".format(it) }
+        return "SameBoy_${base}_${digest}.sav"
+    }
+
+    /** Lê somente o save associado à ROM exata; não procura nem altera outros arquivos. */
+    fun readSameBoySave(context: Context, gameName: String, romBytes: ByteArray): ByteArray? {
+        if (romBytes.isEmpty()) return null
+        val name = sameBoySaveFileName(gameName, romBytes)
+        val maxBytes = 2L * 1024L * 1024L
+        return runCatching {
+            val input = if (selectedLocation(context) == INTERNAL) {
+                val file = internalDirectory(context, "saves_location")?.let { File(it, name) }
+                if (file == null || !file.isFile || file.length() !in 1..maxBytes) return null
+                file.inputStream()
+            } else {
+                val file = categoryDirectory(context, "saves_location")?.findFile(name)
+                    ?: return null
+                if (!file.isFile || file.length() !in 1..maxBytes) return null
+                context.contentResolver.openInputStream(file.uri) ?: return null
+            }
+            input.use { stream ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                var total = 0L
+                while (true) {
+                    val count = stream.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    if (total > maxBytes) return null
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray().takeIf { it.isNotEmpty() }
+            }
+        }.getOrNull()
+    }
+
+    /** Grava o save da ROM exata na pasta Saves escolhida, sem tocar nos demais saves. */
+    fun writeSameBoySave(
+        context: Context,
+        gameName: String,
+        romBytes: ByteArray,
+        saveBytes: ByteArray
+    ): Boolean {
+        if (romBytes.isEmpty() || saveBytes.isEmpty() || saveBytes.size > 2 * 1024 * 1024) return false
+        val name = sameBoySaveFileName(gameName, romBytes)
+        return runCatching {
+            if (selectedLocation(context) == INTERNAL) {
+                val directory = internalDirectory(context, "saves_location") ?: return false
+                val target = File(directory, name)
+                val temporary = File(directory, "$name.tmp")
+                temporary.outputStream().use { it.write(saveBytes) }
+                if (!temporary.renameTo(target)) {
+                    temporary.inputStream().use { input ->
+                        target.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    temporary.delete()
+                }
+                target.isFile && target.length() == saveBytes.size.toLong()
+            } else {
+                val directory = categoryDirectory(context, "saves_location") ?: return false
+                val target = directory.findFile(name)
+                    ?: directory.createFile("application/octet-stream", name)
+                    ?: return false
+                context.contentResolver.openOutputStream(target.uri, "wt")?.use { it.write(saveBytes) }
+                    ?: return false
+                target.length() == saveBytes.size.toLong()
+            }
+        }.getOrDefault(false)
+    }
+
     /** Importa uma partida selecionada pelo usuário diretamente para a pasta Saves. */
     fun importSave(context: Context, sourceUri: Uri): String? {
         val name = queryDisplayName(context, sourceUri) ?: return null
