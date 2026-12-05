@@ -47,7 +47,7 @@ private val storageCategories = listOf(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val updateTopic = if (BuildConfig.DEBUG) "retrogames-test" else "retrogames-public"
+        val updateTopic = if (BuildConfig.UPDATE_CHANNEL == "test") "retrogames-test" else "retrogames-public"
         FirebaseMessaging.getInstance().subscribeToTopic(updateTopic)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
