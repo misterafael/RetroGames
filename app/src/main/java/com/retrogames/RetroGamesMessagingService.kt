@@ -25,6 +25,7 @@ class RetroGamesMessagingService : FirebaseMessagingService() {
         createNotificationChannel(channelId)
 
         val openAppIntent = Intent(this, MainActivity::class.java).apply {
+            action = "OPEN_RETROGAMES_UPDATE"
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val pendingIntent = PendingIntent.getActivity(
