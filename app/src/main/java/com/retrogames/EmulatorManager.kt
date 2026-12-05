@@ -24,17 +24,24 @@ object EmulatorManager {
 
     private fun preferenceKey(platformKey: String) = "emulator_package_$platformKey"
 
-    /** Lista apps instalados com nomes conhecidos de emuladores; a compatibilidade é validada ao abrir o jogo. */
-    fun findInstalledEmulators(context: Context): List<InstalledEmulator> {
+    /** Lista somente emuladores conhecidos compatíveis com a plataforma selecionada. */
+    fun findInstalledEmulators(context: Context, platformKey: String): List<InstalledEmulator> {
+        val common = listOf("retroarch", "lemuroid", "classicboy")
+        val specific = when (platformKey) {
+            "nes" -> listOf("nes.emu", "john nes", "nostalgia nes")
+            "snes" -> listOf("snes9x", "snes.emu")
+            "gameboy" -> listOf("my boy", "myboy", "pizza boy", "john gb", "gameboy")
+            "gba" -> listOf("my boy", "myboy", "pizza boy", "john gba", "gba.emu")
+            "megadrive" -> listOf("md.emu", "genesis", "megadrive", "mega drive")
+            "n64" -> listOf("mupen", "n64")
+            "nds" -> listOf("drastic", "melon", "melonds")
+            "3ds" -> listOf("citra", "lime3ds", "lime 3ds")
+            "playstation" -> listOf("duckstation", "epsxe", "fpse", "pcsx")
+            "arcade" -> listOf("mame", "finalburn", "flycast", "redream", "yaba")
+            else -> emptyList()
+        }
+        val terms = common + specific
         val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val terms = listOf(
-            "emulator", "emulador", "retroarch", "duckstation", "ppsspp", "dolphin",
-            "citra", "lime3ds", "drastic", "melon", "lemon", "mupen", "snes9x",
-            "lemuroid", "aethersx2", "nether", "pcsx", "epsxe", "fpse", "redream",
-            "flycast", "yaba", "mame", "finalburn", "my boy", "myboy", "pizza boy",
-            "john gba", "john nes", "nostalgia", "gba.emu", "nes.emu", "snes.emu",
-            "md.emu", "arcade.emu", "classicboy", "retro game"
-        )
         return runCatching {
             context.packageManager.queryIntentActivities(launcherIntent, 0)
                 .mapNotNull { info ->
