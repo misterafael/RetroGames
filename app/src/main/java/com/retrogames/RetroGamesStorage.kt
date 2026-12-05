@@ -47,6 +47,34 @@ object RetroGamesStorage {
     fun internalConfigurationsDirectory(context: Context): File? = internalDirectory(context, "config_location")
     fun internalAuxiliaryFilesDirectory(context: Context): File? = internalDirectory(context, "auxiliary_location")
 
+    /** Importa uma partida selecionada pelo usuário diretamente para a pasta Saves. */
+    fun importSave(context: Context, sourceUri: Uri): String? {
+        val name = queryDisplayName(context, sourceUri) ?: return null
+        val extension = name.substringAfterLast('.', "").lowercase()
+        val allowed = setOf("sav", "srm", "state", "state1", "state2", "mcr", "mcd", "eep", "fla", "nv")
+        if (extension !in allowed) return null
+        return runCatching {
+            if (selectedLocation(context) == INTERNAL) {
+                val directory = internalDirectory(context, "saves_location") ?: return null
+                val target = uniqueFile(directory, name)
+                context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                    target.outputStream().use { output -> input.copyTo(output) }
+                } ?: return null
+                target.name
+            } else {
+                val folder = categoryDirectory(context, "saves_location") ?: return null
+                val targetName = uniqueDocumentName(folder, name)
+                val target = folder.createFile("application/octet-stream", targetName) ?: return null
+                val copied = runCatching {
+                    context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                        context.contentResolver.openOutputStream(target.uri)?.use { output -> input.copyTo(output) }
+                    } ?: error("Não foi possível ler o arquivo de partida")
+                }.isSuccess
+                if (copied) targetName else { target.delete(); null }
+            }
+        }.getOrNull()
+    }
+
     /** Importa um arquivo selecionado pelo usuário diretamente para a pasta Jogos, sem criar subpastas. */
     fun importGame(context: Context, sourceUri: Uri): String? {
         val destinationName = queryDisplayName(context, sourceUri) ?: return null
