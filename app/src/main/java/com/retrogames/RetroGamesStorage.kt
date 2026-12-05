@@ -26,11 +26,40 @@ object RetroGamesStorage {
         "auxiliary_location" to "Arquivos auxiliares"
     )
 
-    fun initialize(context: Context) {
-        folders.keys.forEach { key ->
-            internalDirectory(context, key)
-            storedTreeUri(context, key)
-        }
+    /**
+     * Cria e valida toda a estrutura no destino escolhido. Retorna false se
+     * qualquer pasta não puder ser criada; nunca apaga nem move arquivos existentes.
+     */
+    fun initialize(context: Context): Boolean {
+        return runCatching {
+            val selected = selectedLocation(context)
+            if (selected == INTERNAL) {
+                val root = File(context.filesDir, ROOT_FOLDER)
+                if (!root.exists() && !root.mkdirs()) return false
+                if (!root.isDirectory) return false
+                folders.values.all { name ->
+                    val directory = File(root, name)
+                    (directory.isDirectory || directory.mkdirs()) && directory.isDirectory
+                }
+            } else {
+                if (selected.isBlank()) return false
+                val chosenRoot = DocumentFile.fromTreeUri(context, Uri.parse(selected))
+                    ?: return false
+                if (!chosenRoot.isDirectory) return false
+                val appRoot = if (chosenRoot.name == ROOT_FOLDER) {
+                    chosenRoot
+                } else {
+                    chosenRoot.findFile(ROOT_FOLDER)?.takeIf { it.isDirectory }
+                        ?: chosenRoot.createDirectory(ROOT_FOLDER)
+                        ?: return false
+                }
+                appRoot.isDirectory && folders.values.all { name ->
+                    val directory = appRoot.findFile(name)?.takeIf { it.isDirectory }
+                        ?: appRoot.createDirectory(name)
+                    directory != null && directory.isDirectory
+                }
+            }
+        }.getOrDefault(false)
     }
 
     fun gamesTreeUri(context: Context): Uri? = storedTreeUri(context, "games_location")
@@ -46,6 +75,221 @@ object RetroGamesStorage {
     fun internalEmulatorsDirectory(context: Context): File? = internalDirectory(context, "emulators_location")
     fun internalConfigurationsDirectory(context: Context): File? = internalDirectory(context, "config_location")
     fun internalAuxiliaryFilesDirectory(context: Context): File? = internalDirectory(context, "auxiliary_location")
+
+    /**
+     * Baixa somente arquivos do catálogo Homebrew Hub, por HTTPS, sem sobrescrever
+     * arquivos existentes e mantendo o destino de armazenamento escolhido pelo usuário.
+     */
+    fun downloadGame(context: Context, sourceUrl: String, originalName: String): String? {
+        val parsed = runCatching { java.net.URL(sourceUrl) }.getOrNull() ?: return null
+        if (parsed.protocol != "https" || parsed.host != "hh3.gbdev.io" || parsed.port !in setOf(-1, 443)) return null
+        val safeName = originalName.substringAfterLast('/').substringAfterLast('\\')
+            .replace(Regex("[^A-Za-z0-9._ -]"), "_").take(120)
+        val extension = safeName.substringAfterLast('.', "").lowercase()
+        if (safeName.isBlank() || extension !in setOf("gb", "gbc", "gba")) return null
+
+        val maxBytes = 128L * 1024L * 1024L
+        return runCatching {
+            val connection = (parsed.openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = 15000
+                readTimeout = 60000
+                instanceFollowRedirects = false
+                requestMethod = "GET"
+                setRequestProperty("User-Agent", "RetroGames-Android")
+                setRequestProperty("Accept", "application/octet-stream")
+            }
+            try {
+                val code = connection.responseCode
+                if (code !in 200..299) return null
+                if (connection.contentLengthLong > maxBytes) return null
+
+                fun copyBounded(output: java.io.OutputStream): Long {
+                    var total = 0L
+                    val buffer = ByteArray(32 * 1024)
+                    connection.inputStream.use { input ->
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            if (total > maxBytes) throw IllegalStateException("Arquivo excede o limite permitido")
+                            output.write(buffer, 0, count)
+                        }
+                    }
+                    output.flush()
+                    if (total == 0L) throw IllegalStateException("Arquivo vazio")
+                    return total
+                }
+
+                if (selectedLocation(context) == INTERNAL) {
+                    val directory = internalDirectory(context, "games_location") ?: return null
+                    val target = uniqueFile(directory, safeName)
+                    val copied = runCatching {
+                        target.outputStream().use { output -> copyBounded(output) }
+                    }.isSuccess
+                    if (copied && target.length() in 1..maxBytes) target.name else { target.delete(); null }
+                } else {
+                    val folder = categoryDirectory(context, "games_location") ?: return null
+                    val targetName = uniqueDocumentName(folder, safeName)
+                    val target = folder.createFile("application/octet-stream", targetName) ?: return null
+                    val copied = runCatching {
+                        context.contentResolver.openOutputStream(target.uri)?.use { output -> copyBounded(output) }
+                            ?: error("Não foi possível gravar o arquivo")
+                    }.isSuccess
+                    if (copied && target.length() in 1..maxBytes) targetName else { target.delete(); null }
+                }
+            } finally {
+                connection.disconnect()
+            }
+        }.getOrNull()
+    }
+
+    /** Nome estável por ROM: saves de jogos diferentes nunca colidem, mesmo com títulos iguais. */
+    private fun sameBoySaveFileName(gameName: String, romBytes: ByteArray): String {
+        val base = gameName.substringBeforeLast('.', gameName)
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .trim('_')
+            .take(48)
+            .ifBlank { "GameBoy" }
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(romBytes)
+            .take(8)
+            .joinToString("") { "%02x".format(it) }
+        return "SameBoy_${base}_${digest}.sav"
+    }
+
+    /** Lê somente o save associado à ROM exata; não procura nem altera outros arquivos. */
+    fun readSameBoySave(context: Context, gameName: String, romBytes: ByteArray): ByteArray? {
+        if (romBytes.isEmpty()) return null
+        val name = sameBoySaveFileName(gameName, romBytes)
+        val maxBytes = 2L * 1024L * 1024L
+        return runCatching {
+            val input = if (selectedLocation(context) == INTERNAL) {
+                val file = internalDirectory(context, "saves_location")?.let { File(it, name) }
+                if (file == null || !file.isFile || file.length() !in 1..maxBytes) return null
+                file.inputStream()
+            } else {
+                val file = categoryDirectory(context, "saves_location")?.findFile(name)
+                    ?: return null
+                if (!file.isFile || file.length() !in 1..maxBytes) return null
+                context.contentResolver.openInputStream(file.uri) ?: return null
+            }
+            input.use { stream ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                var total = 0L
+                while (true) {
+                    val count = stream.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    if (total > maxBytes) return null
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray().takeIf { it.isNotEmpty() }
+            }
+        }.getOrNull()
+    }
+
+    /** Grava o save da ROM exata na pasta Saves escolhida, sem tocar nos demais saves. */
+    fun writeSameBoySave(
+        context: Context,
+        gameName: String,
+        romBytes: ByteArray,
+        saveBytes: ByteArray
+    ): Boolean {
+        if (romBytes.isEmpty() || saveBytes.isEmpty() || saveBytes.size > 2 * 1024 * 1024) return false
+        val name = sameBoySaveFileName(gameName, romBytes)
+        return runCatching {
+            if (selectedLocation(context) == INTERNAL) {
+                val directory = internalDirectory(context, "saves_location") ?: return false
+                val target = File(directory, name)
+                val temporary = File(directory, "$name.tmp")
+                temporary.outputStream().use { it.write(saveBytes) }
+                if (!temporary.renameTo(target)) {
+                    temporary.inputStream().use { input ->
+                        target.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    temporary.delete()
+                }
+                target.isFile && target.length() == saveBytes.size.toLong()
+            } else {
+                val directory = categoryDirectory(context, "saves_location") ?: return false
+                val target = directory.findFile(name)
+                    ?: directory.createFile("application/octet-stream", name)
+                    ?: return false
+                context.contentResolver.openOutputStream(target.uri, "wt")?.use { it.write(saveBytes) }
+                    ?: return false
+                target.length() == saveBytes.size.toLong()
+            }
+        }.getOrDefault(false)
+    }
+
+    /** Nome exclusivo por hash da ROM para o save interno do Game Boy Advance. */
+    private fun gbaSaveFileName(gameName: String, romBytes: ByteArray): String {
+        val base = gameName.substringBeforeLast('.', gameName)
+            .replace(Regex("[^A-Za-z0-9._-]"), "_").trim('_').take(48).ifBlank { "GameBoyAdvance" }
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(romBytes).take(8).joinToString("") { "%02x".format(it) }
+        return "GBA_${base}_${digest}.sav"
+    }
+
+    /** Recupera somente o save da ROM GBA exata, respeitando o destino de armazenamento escolhido. */
+    fun readGbaSave(context: Context, gameName: String, romBytes: ByteArray): ByteArray? {
+        if (romBytes.isEmpty()) return null
+        val name = gbaSaveFileName(gameName, romBytes)
+        val maxBytes = 1024L * 1024L
+        return runCatching {
+            val input = if (selectedLocation(context) == INTERNAL) {
+                val file = internalDirectory(context, "saves_location")?.let { File(it, name) }
+                if (file == null || !file.isFile || file.length() !in 1..maxBytes) return null
+                file.inputStream()
+            } else {
+                val file = categoryDirectory(context, "saves_location")?.findFile(name) ?: return null
+                if (!file.isFile || file.length() !in 1..maxBytes) return null
+                context.contentResolver.openInputStream(file.uri) ?: return null
+            }
+            input.use { stream ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                var total = 0L
+                while (true) {
+                    val count = stream.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    if (total > maxBytes) return null
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray().takeIf { it.isNotEmpty() }
+            }
+        }.getOrNull()
+    }
+
+    /** Atualiza o save GBA da ROM exata sem sobrescrever saves de outros jogos. */
+    fun writeGbaSave(context: Context, gameName: String, romBytes: ByteArray, saveBytes: ByteArray): Boolean {
+        if (romBytes.isEmpty() || saveBytes.isEmpty() || saveBytes.size > 1024 * 1024) return false
+        val name = gbaSaveFileName(gameName, romBytes)
+        return runCatching {
+            if (selectedLocation(context) == INTERNAL) {
+                val directory = internalDirectory(context, "saves_location") ?: return false
+                val target = File(directory, name)
+                val temporary = File(directory, "$name.tmp")
+                temporary.outputStream().use { it.write(saveBytes) }
+                if (!temporary.renameTo(target)) {
+                    temporary.inputStream().use { input ->
+                        target.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    temporary.delete()
+                }
+                target.isFile && target.length() == saveBytes.size.toLong()
+            } else {
+                val directory = categoryDirectory(context, "saves_location") ?: return false
+                val target = directory.findFile(name)
+                    ?: directory.createFile("application/octet-stream", name) ?: return false
+                context.contentResolver.openOutputStream(target.uri, "wt")?.use { it.write(saveBytes) }
+                    ?: return false
+                target.length() == saveBytes.size.toLong()
+            }
+        }.getOrDefault(false)
+    }
 
     /** Importa uma partida selecionada pelo usuário diretamente para a pasta Saves. */
     fun importSave(context: Context, sourceUri: Uri): String? {
@@ -116,9 +360,14 @@ object RetroGamesStorage {
         if (sourceRoot.uri == appRoot?.uri || sourceRoot.uri == gamesFolder?.uri) return 0
 
         val supported = setOf(
-            "zip", "7z", "rar", "iso", "cue", "chd", "nes", "fds", "sfc", "smc",
-            "gba", "gbc", "gb", "md", "gen", "bin", "rom", "n64", "z64", "v64",
-            "nds", "3ds", "cso", "pbp"
+            "zip", "7z", "rar", "iso", "cue", "chd", "bin", "rom",
+            "nes", "fds", "sfc", "smc", "gb", "gbc", "gba", "n64", "z64", "v64",
+            "nds", "3ds", "3dsx", "gcm", "rvz", "ciso", "wbfs",
+            "sms", "gg", "md", "gen", "32x", "cdi", "gdi",
+            "a26", "a52", "a78", "lnx", "j64", "jag",
+            "cso", "pbp", "vpk", "pkg", "rap", "xiso", "xex",
+            "pce", "ws", "wsc", "mx1", "mx2", "dsk", "d64", "t64", "tap", "crt", "adf", "hdf", "lha",
+            "exe", "com", "bat", "img"
         )
         val sourceFiles = mutableListOf<DocumentFile>()
         fun collect(folder: DocumentFile) {
