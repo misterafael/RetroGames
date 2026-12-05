@@ -8,6 +8,7 @@ import android.media.AudioManager
 import android.media.AudioTrack
 import android.view.InputDevice
 import android.view.KeyEvent
+import android.view.MotionEvent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -25,6 +26,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -73,6 +75,7 @@ fun SameBoyPlayerScreen(
              (device.sources and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK)
     }
     var hasPhysicalController by remember { mutableStateOf(connectedGamepad()) }
+    var analogButtons by remember { mutableStateOf(setOf<Int>()) }
 
     DisposableEffect(inputManager) {
         val listener = object : InputManager.InputDeviceListener {
@@ -223,6 +226,37 @@ fun SameBoyPlayerScreen(
 
     Surface(
         Modifier.fillMaxSize()
+            .pointerInteropFilter { motion ->
+                val isJoystick = (motion.source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+                if (!isJoystick) {
+                    false
+                } else {
+                    if (motion.action == MotionEvent.ACTION_MOVE) {
+                        fun axis(primary: Int, hat: Int): Float {
+                            val a = motion.getAxisValue(primary)
+                            val h = motion.getAxisValue(hat)
+                            return if (kotlin.math.abs(h) > kotlin.math.abs(a)) h else a
+                        }
+                        val x = axis(MotionEvent.AXIS_X, MotionEvent.AXIS_HAT_X)
+                        val y = axis(MotionEvent.AXIS_Y, MotionEvent.AXIS_HAT_Y)
+                        val next = buildSet {
+                            if (x > 0.35f) add(0)
+                            if (x < -0.35f) add(1)
+                            if (y < -0.35f) add(2)
+                            if (y > 0.35f) add(3)
+                        }
+                        val previous = analogButtons
+                        (previous - next).forEach { button ->
+                            synchronized(lock) { core.nativeSetButton(button, false) }
+                        }
+                        (next - previous).forEach { button ->
+                            synchronized(lock) { core.nativeSetButton(button, true) }
+                        }
+                        analogButtons = next
+                    }
+                    true
+                }
+            }
             .onPreviewKeyEvent { event ->
                 val button = keyForAndroid(event.key.keyCode.toInt())
                 if (button == null) false else {
