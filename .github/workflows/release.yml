@@ -26,7 +26,10 @@ jobs:
           test -n "$KEY_ALIAS" || (echo "::error::Missing ANDROID_KEY_ALIAS secret" && exit 1)
           test -n "$KEY_PASSWORD" || (echo "::error::Missing ANDROID_KEY_PASSWORD secret" && exit 1)
 
-      - uses: actions/checkout@v4
+      - name: Checkout app source
+        uses: actions/checkout@v4
+        with:
+          ref: feature/in-app-emulation-foundation
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -69,11 +72,8 @@ jobs:
       - name: Publish APK to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG_NAME: ${{ github.ref_name }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
-            TAG_NAME="v6"
-          fi
+          TAG_NAME="v6"
           gh release create "$TAG_NAME" app/build/outputs/apk/release/app-release.apk \
             --title "RetroGames 0.1.5" \
             --notes "RetroGames 0.1.5. Atualização do aplicativo."
