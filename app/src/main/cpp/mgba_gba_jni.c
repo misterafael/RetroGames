@@ -25,14 +25,11 @@ static uint32_t gba_keys;
 static void gba_close(void)
 {
     if (gba_core) {
-        gba_core->deinit(gba_core);
-        free(gba_core);
+        gba_core->deinit(gba_core); /* mGBA deinit releases the core allocation. */
         gba_core = NULL;
     }
-    if (gba_rom_file) {
-        gba_rom_file->close(gba_rom_file);
-        gba_rom_file = NULL;
-    }
+    /* Once loadROM succeeds, mGBA owns and closes the VFile during core teardown. */
+    gba_rom_file = NULL;
     free(gba_rom_bytes);
     gba_rom_bytes = NULL;
     free(gba_video_buffer);
