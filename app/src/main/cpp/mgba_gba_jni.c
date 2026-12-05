@@ -76,6 +76,7 @@ Java_com_retrogames_GbaNative_nativeLoadGame(JNIEnv *env, jobject thiz, jbyteArr
         return JNI_FALSE;
     }
     gba_core->setVideoBuffer(gba_core, gba_video_buffer, GBA_WIDTH);
+    if (gba_core->setAudioBufferSize) gba_core->setAudioBufferSize(gba_core, 2048);
     gba_core->reset(gba_core);
     gba_keys = 0;
     return JNI_TRUE;
@@ -106,6 +107,35 @@ Java_com_retrogames_GbaNative_nativeCopyFrame(JNIEnv *env, jobject thiz, jintArr
     }
     (*env)->SetIntArrayRegion(env, target, 0, required, converted);
     return JNI_TRUE;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_retrogames_GbaNative_nativeReadAudio(JNIEnv *env, jobject thiz, jshortArray target)
+{
+    (void) thiz;
+    if (!gba_core || !gba_core->getAudioBuffer || !target) return 0;
+    jsize length = (*env)->GetArrayLength(env, target);
+    if (length < 2) return 0;
+
+    struct mAudioBuffer *buffer = gba_core->getAudioBuffer(gba_core);
+    if (!buffer) return 0;
+    size_t frames = (size_t) length / 2u;
+    unsigned available = mAudioBufferAvailable(buffer);
+    if (frames > available) frames = available;
+    if (frames == 0) return 0;
+
+    jshort *samples = (*env)->GetShortArrayElements(env, target, NULL);
+    if (!samples) return 0;
+    int produced = mAudioBufferRead(buffer, (int16_t *) samples, frames);
+    (*env)->ReleaseShortArrayElements(env, target, samples, 0);
+    return produced > 0 ? (jint) produced * 2 : 0;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_retrogames_GbaNative_nativeGetAudioSampleRate(JNIEnv *env, jobject thiz)
+{
+    (void) env; (void) thiz;
+    return gba_core && gba_core->audioSampleRate ? (jint) gba_core->audioSampleRate(gba_core) : 32768;
 }
 
 JNIEXPORT jint JNICALL
