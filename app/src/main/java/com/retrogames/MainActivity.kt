@@ -97,7 +97,7 @@ private fun RetroGamesApp() {
         )
     } else if (selectedGameForPlayer != null) {
         val game = selectedGameForPlayer!!
-        SameBoyPlayerScreen(gameUri = game.uri, gameName = game.name, onBack = { selectedGameForPlayer = null })
+        if (game.name.substringAfterLast(".", "").lowercase() == "gba") {\n            GbaPlayerScreen(gameUri = game.uri, gameName = game.name, onBack = { selectedGameForPlayer = null })\n        } else {\n            SameBoyPlayerScreen(gameUri = game.uri, gameName = game.name, onBack = { selectedGameForPlayer = null })\n        }
     } else if (showingEmulators) {
         EmulatorManagerScreen(onBack = { showingEmulators = false })
     } else {
@@ -438,7 +438,7 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
                                         modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
                                     Button(onClick = {
                                         recordPlayed(game)
-                                        if (game.name.substringAfterLast(".", "").lowercase() in setOf("gb", "gbc")) onLaunchGame(game)
+                                        if (game.name.substringAfterLast(".", "").lowercase() in setOf("gb", "gbc", "gba")) onLaunchGame(game)
                                         else EmulatorManager.openGame(context, game.uri, game.name, game.system)
                                     }) { Text("Jogar") }
                                 }
