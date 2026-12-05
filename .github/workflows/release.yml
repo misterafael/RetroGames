@@ -72,8 +72,8 @@ jobs:
           TAG_NAME: ${{ github.ref_name }}
         run: |
           if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
-            TAG_NAME="v5"
+            TAG_NAME="v6"
           fi
           gh release create "$TAG_NAME" app/build/outputs/apk/release/app-release.apk \
-            --title "RetroGames 0.1.4" \
-            --notes "RetroGames 0.1.4. Atualização do aplicativo."
+            --title "RetroGames 0.1.5" \
+            --notes "RetroGames 0.1.5. Atualização do aplicativo."
