@@ -379,7 +379,7 @@ private fun EmulatorManagerScreen(onBack: () -> Unit) {
                                     EmulatorManager.savePackage(context, platform.key, "")
                                 },
                                 modifier = Modifier.weight(1f)
-                            ) { Text("Usar seletor Android") }
+                            ) { Text("Limpar associação") }
                         }
                     }
                 }
