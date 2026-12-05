@@ -25,6 +25,7 @@ import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.zip.ZipInputStream
 
 private data class StorageCategory(val key: String, val title: String, val description: String)
 private val storageCategories = listOf(
@@ -134,8 +135,43 @@ private fun systemForExtension(extension: String): String = when (extension.lowe
     "nds" -> "Nintendo DS"
     "3ds" -> "Nintendo 3DS"
     "iso", "cue", "chd", "cso", "pbp" -> "PlayStation e discos"
-    "zip", "7z", "rar" -> "Arquivos compactados"
+    "zip", "7z", "rar" -> "Arquivo compactado — identificar conteúdo"
     else -> "Outros formatos / Arcade"
+}
+
+private fun systemForGameFile(context: android.content.Context, file: StoredFile): String {
+    val extension = file.name.substringAfterLast('.', "").lowercase()
+    if (extension !in setOf("zip", "7z", "rar")) return systemForExtension(extension)
+    val name = file.name.lowercase()
+    val guessed = when {
+        listOf("nes", "nintendo").any { name.contains(it) } -> "Nintendo / NES"
+        listOf("snes", "super-nintendo", "super nintendo").any { name.contains(it) } -> "Super Nintendo"
+        listOf("gba", "gameboy-advance", "game boy advance").any { name.contains(it) } -> "Game Boy Advance"
+        listOf("gbc", "gameboy-color", "game boy color").any { name.contains(it) } -> "Game Boy"
+        listOf("n64", "nintendo64", "nintendo 64").any { name.contains(it) } -> "Nintendo 64"
+        listOf("megadrive", "mega-drive", "mega drive", "genesis").any { name.contains(it) } -> "Mega Drive"
+        listOf("playstation", "ps1", "psx").any { name.contains(it) } -> "PlayStation e discos"
+        else -> null
+    }
+    if (guessed != null || extension != "zip") return guessed ?: "Arquivo compactado — conteúdo não identificado"
+    return runCatching {
+        context.contentResolver.openInputStream(file.uri)?.use { input ->
+            ZipInputStream(input).use { zip ->
+                var entry = zip.nextEntry
+                var checked = 0
+                var detected: String? = null
+                while (entry != null && checked < 500 && detected == null) {
+                    if (!entry.isDirectory) {
+                        val entryExt = entry.name.substringAfterLast('.', "").lowercase()
+                        if (entryExt in supportedGameExtensions && entryExt !in setOf("zip", "7z", "rar")) detected = systemForExtension(entryExt)
+                        checked++
+                    }
+                    entry = zip.nextEntry
+                }
+                detected ?: "Arquivo compactado — conteúdo não identificado"
+            }
+        } ?: "Arquivo compactado — conteúdo não identificado"
+    }.getOrDefault("Arquivo compactado — conteúdo não identificado")
 }
 
 private fun readableSize(bytes: Long): String = when {
@@ -150,7 +186,7 @@ private fun loadGames(context: android.content.Context): List<GameEntry> =
         .filter { it.name.substringAfterLast('.', "").lowercase() in supportedGameExtensions }
         .map { file ->
             val extension = file.name.substringAfterLast('.', "").lowercase()
-            GameEntry(file.name, file.source, readableSize(file.sizeBytes), systemForExtension(extension), file.uri)
+            GameEntry(file.name, file.source, readableSize(file.sizeBytes), systemForGameFile(context, file), file.uri)
         }
         .sortedWith(compareBy<GameEntry> { it.system }.thenBy { it.name.lowercase() })
 
@@ -179,6 +215,19 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
     var backupRunning by remember { mutableStateOf(false) }
     var backupStatus by remember { mutableStateOf("Nenhum backup criado nesta sessão.") }
     val scope = rememberCoroutineScope()
+    var importStatus by remember { mutableStateOf("Adicione jogos; todos serão copiados diretamente para a pasta Jogos.") }
+    var importing by remember { mutableStateOf(false) }
+    val gamePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
+            importing = true
+            scope.launch {
+                val result = withContext(Dispatchers.IO) { uris.mapNotNull { RetroGamesStorage.importGame(context, it) } }
+                importing = false
+                importStatus = "${result.size} arquivo(s) importado(s) diretamente para Jogos."
+                refreshToken++
+            }
+        }
+    }
     val games = remember(refreshToken) { loadGames(context) }
     val saveCount = remember(refreshToken) { countFiles(context, "saves_location", saveExtensions) }
     val auxiliaryCount = remember(refreshToken) { countFiles(context, "auxiliary_location", auxiliaryExtensions) }
@@ -238,6 +287,10 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
                 }
             }
             item {
+                Button(onClick = { gamePicker.launch(arrayOf("*/*")) }, enabled = !importing, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (importing) "Importando jogos..." else "Adicionar jogos automaticamente")
+                }
+                Text(importStatus, color = Color(0xFFADB7CB), fontSize = 12.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { refreshToken++ }, modifier = Modifier.weight(1f)) { Text("Atualizar biblioteca") }
                     OutlinedButton(onClick = onOpenStorage, modifier = Modifier.weight(1f)) { Text("Armazenamento") }
@@ -281,7 +334,7 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
                 }
             }
             item {
-                Text("Todos os arquivos ficam organizados em subpastas do único dispositivo escolhido.",
+                Text("Todos os jogos ficam juntos na única pasta Jogos. A plataforma é identificada na biblioteca, sem criar subpastas por console.",
                     color = Color(0xFF7F899F), fontSize = 12.sp, modifier = Modifier.padding(vertical = 14.dp))
             }
         }
