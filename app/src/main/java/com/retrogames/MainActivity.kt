@@ -305,14 +305,10 @@ private fun StorageSummaryCard(title: String, count: Int, modifier: Modifier = M
 private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Unit, onLaunchGame: (GameEntry) -> Unit) {
     val context = LocalContext.current
     var refreshToken by remember { mutableStateOf(0) }
-    var backupRunning by remember { mutableStateOf(false) }
-    var backupStatus by remember { mutableStateOf("Nenhum backup criado nesta sessão.") }
     val scope = rememberCoroutineScope()
     var importStatus by remember { mutableStateOf("Adicione jogos; todos serão copiados diretamente para a pasta Jogos.") }
     var importing by remember { mutableStateOf(false) }
     var importingFolder by remember { mutableStateOf(false) }
-    var importingSaves by remember { mutableStateOf(false) }
-    var saveImportStatus by remember { mutableStateOf("Você pode trazer para cá partidas exportadas pelos emuladores.") }
     val gamePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) {
             importing = true
@@ -339,21 +335,7 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
             }
         }
     }
-    val savePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) {
-            importingSaves = true
-            scope.launch {
-                val result = withContext(Dispatchers.IO) { uris.mapNotNull { RetroGamesStorage.importSave(context, it) } }
-                importingSaves = false
-                saveImportStatus = "${result.size} partida(s) importada(s) para RetroGames/Saves. Formatos não reconhecidos foram ignorados."
-                refreshToken++
-            }
-        }
-    }
     val games = remember(refreshToken) { loadGames(context) }
-    val saves = remember(refreshToken) { RetroGamesStorage.listFiles(context, "saves_location").filter { it.name.substringAfterLast(".", "").lowercase() in saveExtensions } }
-    val saveCount = saves.size
-    val auxiliaryCount = remember(refreshToken) { countFiles(context, "auxiliary_location", auxiliaryExtensions) }
     val prefsHome = remember { context.getSharedPreferences("retrogames_home", 0) }
     var searchQuery by remember { mutableStateOf("") }
     var remoteGames by remember { mutableStateOf<List<CatalogGame>>(emptyList()) }
@@ -503,7 +485,7 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
                                     }
                                     TextButton(onClick = {
                                         recordPlayed(game)
-                                        if (game.name.substringAfterLast(".", "").lowercase() in setOf("gb", "gbc")) onLaunchGame(game)
+                                        if (game.name.substringAfterLast(".", "").lowercase() in setOf("gb", "gbc", "gba")) onLaunchGame(game)
                                         else EmulatorManager.openGame(context, game.uri, game.name, game.system)
                                     }) { Text("Jogar") }
                                     TextButton(onClick = { toggleFavorite(game) }) { Text("★") }
@@ -527,7 +509,7 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
                                 }
                                 TextButton(onClick = {
                                     recordPlayed(game)
-                                    if (game.name.substringAfterLast(".", "").lowercase() in setOf("gb", "gbc")) onLaunchGame(game)
+                                    if (game.name.substringAfterLast(".", "").lowercase() in setOf("gb", "gbc", "gba")) onLaunchGame(game)
                                     else EmulatorManager.openGame(context, game.uri, game.name, game.system)
                                 }) { Text("Jogar") }
                             }
@@ -543,59 +525,6 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
                         Text("${games.size} jogo(s) encontrados", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 5.dp))
                         Text("Os jogos são agrupados pelo formato do arquivo. A execução depende da integração do emulador correspondente.",
                             color = Color(0xFFD5E2DF), fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp))
-                    }
-                }
-            }
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StorageSummaryCard("Saves encontrados", saveCount, Modifier.weight(1f))
-                    StorageSummaryCard("Arquivos auxiliares", auxiliaryCount, Modifier.weight(1f))
-                }
-            }
-            item {
-                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1B2030))) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("GERENCIAMENTO DE PARTIDAS", color = Color(0xFF72E0B5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        Text("$saveCount arquivo(s) de save encontrados", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                        Text("As partidas ficam centralizadas em RetroGames/Saves, no dispositivo escolhido. Importe aqui saves exportados pelo emulador; os arquivos originais não serão apagados.", color = Color(0xFFADB7CB), fontSize = 12.sp)
-                        OutlinedButton(
-                            onClick = { savePicker.launch(arrayOf("*/*")) },
-                            enabled = !importingSaves,
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text(if (importingSaves) "Importando partidas..." else "Importar partidas do emulador") }
-                        Text(saveImportStatus, color = Color(0xFFADB7CB), fontSize = 12.sp)
-                        if (saves.isNotEmpty()) {
-                            Text("PARTIDAS DISPONÍVEIS", color = Color(0xFF72E0B5), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            saves.take(20).forEach { save ->
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(save.name, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                        Text("${save.source} • ${readableSize(save.sizeBytes)}", color = Color(0xFFADB7CB), fontSize = 10.sp)
-                                    }
-                                    TextButton(onClick = { openSaveFile(context, save) }) { Text("Enviar") }
-                                }
-                            }
-                            if (saves.size > 20) Text("Mostrando as primeiras 20 partidas.", color = Color(0xFFADB7CB), fontSize = 11.sp)
-                        }
-                        Text("A transferência depende de o emulador aceitar esse formato pelo Android. Para gravação automática diretamente nesta pasta, o próprio emulador precisa permitir escolher o diretório de saves; nem todos oferecem essa integração.", color = Color(0xFFFFC857), fontSize = 11.sp)
-                        Button(
-                            onClick = {
-                                backupRunning = true
-                                backupStatus = "Criando cópia de segurança..."
-                                scope.launch {
-                                    val copied = withContext(Dispatchers.IO) {
-                                        runCatching { RetroGamesStorage.createSavesBackup(context) }.getOrDefault(-1)
-                                    }
-                                    backupRunning = false
-                                    backupStatus = if (copied >= 0) "$copied arquivo(s) copiado(s) para Backups." else "Não foi possível concluir o backup. Verifique a permissão da pasta escolhida."
-                                    refreshToken++
-                                }
-                            },
-                            enabled = saveCount > 0 && !backupRunning,
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text(if (backupRunning) "Criando backup..." else "Criar backup agora") }
-                        Text(backupStatus, color = Color(0xFFADB7CB), fontSize = 12.sp)
                     }
                 }
             }
