@@ -55,37 +55,42 @@ private fun RetroGamesApp() {
     var setupComplete by remember { mutableStateOf(prefs.getBoolean("setup_complete", false)) }
     var editingLocations by remember { mutableStateOf(false) }
     var showingEmulators by remember { mutableStateOf(false) }
-    val locations = remember {
-        mutableStateMapOf<String, String>().apply {
-            storageCategories.forEach { put(it.key, prefs.getString(it.key, "") ?: "") }
-        }
+    var selectedLocation by remember {
+        mutableStateOf(prefs.getString("games_location", "") ?: "")
     }
-    var pendingCategory by remember { mutableStateOf("") }
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
-        if (uri != null && pendingCategory.isNotBlank()) {
+        if (uri != null) {
             val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
             runCatching { context.contentResolver.takePersistableUriPermission(uri, flags) }
-            locations[pendingCategory] = uri.toString()
-            prefs.edit().putString(pendingCategory, uri.toString()).apply()
+            selectedLocation = uri.toString()
+            val edit = prefs.edit()
+            storageCategories.forEach { edit.putString(it.key, selectedLocation) }
+            edit.apply()
+            RetroGamesStorage.initialize(context)
         }
-        pendingCategory = ""
     }
 
     if (!setupComplete || editingLocations) {
         StorageSetupScreen(
-            locations = locations,
+            selectedLocation = selectedLocation,
             isEditing = setupComplete,
-            onInternal = { key ->
-                locations[key] = "internal"
-                prefs.edit().putString(key, "internal").apply()
-            },
-            onFolder = { key -> pendingCategory = key; folderPicker.launch(null) },
-            onContinue = {
+            onInternal = {
+                selectedLocation = "internal"
                 val edit = prefs.edit()
-                locations.forEach { (key, value) -> edit.putString(key, value) }
-                edit.putBoolean("setup_complete", true).apply()
-                setupComplete = true
-                editingLocations = false
+                storageCategories.forEach { edit.putString(it.key, selectedLocation) }
+                edit.apply()
+                RetroGamesStorage.initialize(context)
+            },
+            onExternal = { folderPicker.launch(null) },
+            onContinue = {
+                if (selectedLocation.isNotBlank()) {
+                    val edit = prefs.edit()
+                    storageCategories.forEach { edit.putString(it.key, selectedLocation) }
+                    edit.putBoolean("setup_complete", true).apply()
+                    RetroGamesStorage.initialize(context)
+                    setupComplete = true
+                    editingLocations = false
+                }
             },
             onCancel = { editingLocations = false }
         )
@@ -98,62 +103,24 @@ private fun RetroGamesApp() {
 
 @Composable
 private fun StorageSetupScreen(
-    locations: Map<String, String>,
+    selectedLocation: String,
     isEditing: Boolean,
-    onInternal: (String) -> Unit,
-    onFolder: (String) -> Unit,
+    onInternal: () -> Unit,
+    onExternal: () -> Unit,
     onContinue: () -> Unit,
     onCancel: () -> Unit
 ) {
-    val ready = storageCategories.all { !locations[it.key].isNullOrBlank() }
+    val ready = selectedLocation.isNotBlank()
     Surface(Modifier.fillMaxSize(), color = Color(0xFF10131C)) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            item {
-                Column(Modifier.padding(top = 18.dp, bottom = 4.dp)) {
-                    Text("RETROGAMES", color = Color(0xFF72E0B5), fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
-                    Text(if (isEditing) "Alterar locais de armazenamento" else "Organize seus arquivos",
-                        color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
-                    Text("O aplicativo será instalado na memória interna do celular. Cada tipo de arquivo terá um destino independente: memória interna, cartão SD, pendrive ou outro armazenamento disponível.",
-                        color = Color(0xFFB8C0D4), fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
-                }
-            }
-            items(storageCategories, key = { it.key }) { category ->
-                StorageChoiceCard(category, locations[category.key].orEmpty(),
-                    { onInternal(category.key) }, { onFolder(category.key) })
-            }
-            item {
-                Button(onClick = onContinue, enabled = ready, modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF72E0B5), contentColor = Color(0xFF10131C))) {
-                    Text(if (isEditing) "Salvar alterações" else "Salvar e continuar", fontWeight = FontWeight.Bold)
-                }
-                if (isEditing) {
-                    OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text("Voltar sem salvar") }
-                } else {
-                    Text("Escolha os seis destinos para concluir a configuração inicial. A instalação do aplicativo permanece na memória interna.",
-                        color = Color(0xFF8995AA), fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp, bottom = 20.dp))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun StorageChoiceCard(category: StorageCategory, selected: String, onInternal: () -> Unit, onFolder: () -> Unit) {
-    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF1B2030))) {
-        Column(Modifier.padding(16.dp)) {
-            Text(category.title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-            Text(category.description, color = Color(0xFFADB7CB), fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp, bottom = 12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onInternal, modifier = Modifier.weight(1f)) { Text("Memória interna", fontSize = 12.sp) }
-                Button(onClick = onFolder, modifier = Modifier.weight(1f)) { Text("Escolher pasta", fontSize = 12.sp) }
-            }
-            Text(when {
-                selected.isBlank() -> "Nenhum local selecionado"
-                selected == "internal" -> "Selecionado: memória interna do aplicativo"
-                else -> "Selecionado: pasta externa escolhida"
-            }, color = if (selected.isBlank()) Color(0xFFFFC857) else Color(0xFF72E0B5),
-                fontSize = 12.sp, modifier = Modifier.padding(top = 9.dp))
+        Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("RETROGAMES", color = Color(0xFF72E0B5), fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+            Text(if (isEditing) "Alterar armazenamento" else "Onde deseja guardar seus arquivos?", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 14.dp))
+            Text("Escolha um único dispositivo. O RetroGames criará nele a pasta RetroGames e, dentro dela, as pastas Jogos, Saves, Emuladores, Núcleos, Configurações e Arquivos auxiliares. O aplicativo continuará instalado na memória interna.", color = Color(0xFFB8C0D4), fontSize = 14.sp, modifier = Modifier.padding(top = 12.dp, bottom = 22.dp))
+            Button(onClick = onInternal, modifier = Modifier.fillMaxWidth()) { Text("Memória interna do aparelho") }
+            OutlinedButton(onClick = onExternal, modifier = Modifier.fillMaxWidth()) { Text("Cartão SD ou USB / pendrive") }
+            Text(when { selectedLocation == "internal" -> "Local escolhido: memória interna"; selectedLocation.isNotBlank() -> "Local externo escolhido"; else -> "Escolha onde criar as pastas" }, color = if (ready) Color(0xFF72E0B5) else Color(0xFFFFC857), fontSize = 13.sp, modifier = Modifier.padding(top = 14.dp, bottom = 18.dp))
+            Button(onClick = onContinue, enabled = ready, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF72E0B5), contentColor = Color(0xFF10131C))) { Text(if (isEditing) "Salvar local" else "Continuar", fontWeight = FontWeight.Bold) }
+            if (isEditing) TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text("Cancelar") }
         }
     }
 }
@@ -319,7 +286,7 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
                 }
             }
             item {
-                Text("Jogos, saves, núcleos, emuladores e configurações continuam em destinos independentes.",
+                Text("Todos os arquivos ficam organizados em subpastas do único dispositivo escolhido.",
                     color = Color(0xFF7F899F), fontSize = 12.sp, modifier = Modifier.padding(vertical = 14.dp))
             }
         }
