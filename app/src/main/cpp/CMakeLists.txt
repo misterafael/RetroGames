@@ -16,6 +16,33 @@ if(NOT sameboy_POPULATED)
     FetchContent_Populate(sameboy)
 endif()
 
+# mGBA is built as an isolated static core for the GBA JNI bridge.
+# Pin the exact upstream revision so builds are reproducible. The app remains
+# proprietary, while mGBA and any modifications to MPL-covered files remain
+# available under MPL-2.0 with the required notices and source offer.
+set(LIBMGBA_ONLY ON CACHE BOOL "" FORCE)
+set(BUILD_STATIC ON CACHE BOOL "" FORCE)
+set(BUILD_SHARED OFF CACHE BOOL "" FORCE)
+set(SKIP_LIBRARY OFF CACHE BOOL "" FORCE)
+set(M_CORE_GBA ON CACHE BOOL "" FORCE)
+set(M_CORE_GB OFF CACHE BOOL "" FORCE)
+set(MINIMAL_CORE ON CACHE BOOL "" FORCE)
+set(ENABLE_DEBUGGERS OFF CACHE BOOL "" FORCE)
+set(ENABLE_SCRIPTING OFF CACHE BOOL "" FORCE)
+set(DISABLE_DEPS ON CACHE BOOL "" FORCE)
+set(DISABLE_FRONTENDS ON CACHE BOOL "" FORCE)
+set(BUILD_QT OFF CACHE BOOL "" FORCE)
+set(BUILD_SDL OFF CACHE BOOL "" FORCE)
+set(BUILD_LIBRETRO OFF CACHE BOOL "" FORCE)
+
+FetchContent_Declare(
+    mgba
+    GIT_REPOSITORY https://github.com/mgba-emu/mgba.git
+    GIT_TAG 134f58970928c8459f628e931f8ce00e70c4912f
+    GIT_SHALLOW FALSE
+)
+FetchContent_MakeAvailable(mgba)
+
 set(SAMEBOY_ROOT ${sameboy_SOURCE_DIR})
 file(GLOB SAMEBOY_SOURCES CONFIGURE_DEPENDS "${SAMEBOY_ROOT}/Core/*.c")
 
@@ -35,4 +62,4 @@ target_compile_options(sameboy_core PRIVATE -Wno-deprecated-declarations)
 add_library(retrogames_emulation SHARED sameboy_jni.c)
 target_include_directories(retrogames_emulation PRIVATE "${SAMEBOY_ROOT}" "${SAMEBOY_ROOT}/Core")
 target_compile_features(retrogames_emulation PRIVATE c_std_11)
-target_link_libraries(retrogames_emulation PRIVATE sameboy_core android log)
+target_link_libraries(retrogames_emulation PRIVATE sameboy_core mgba android log)
