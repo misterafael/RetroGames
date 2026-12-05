@@ -335,7 +335,7 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Column(Modifier.weight(1f)) {
                                         Text(save.name, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                        Text("${save.location} • ${readableSize(save.sizeBytes)}", color = Color(0xFFADB7CB), fontSize = 10.sp)
+                                        Text("${save.source} • ${readableSize(save.sizeBytes)}", color = Color(0xFFADB7CB), fontSize = 10.sp)
                                     }
                                     TextButton(onClick = { openSaveFile(context, save) }) { Text("Enviar") }
                                 }
