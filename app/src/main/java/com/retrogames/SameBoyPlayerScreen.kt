@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
@@ -48,6 +49,7 @@ private val sameBoySaveScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
  * Player interno inicial para Game Boy / Game Boy Color.
  * O arquivo é lido pelo ContentResolver (SAF), sem caminhos arbitrários.
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun SameBoyPlayerScreen(
     gameUri: android.net.Uri,
