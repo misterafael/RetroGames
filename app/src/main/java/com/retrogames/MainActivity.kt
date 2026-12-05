@@ -63,18 +63,34 @@ private fun RetroGamesApp() {
     var selectedLocation by remember {
         mutableStateOf(prefs.getString("games_location", "") ?: "")
     }
+    var storageError by remember { mutableStateOf("") }
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
         if (uri != null) {
             val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            runCatching { context.contentResolver.takePersistableUriPermission(uri, flags) }
-            selectedLocation = uri.toString()
-            val edit = prefs.edit()
-            storageCategories.forEach { edit.putString(it.key, selectedLocation) }
-            edit.apply()
-            RetroGamesStorage.initialize(context)
-            prefs.edit().putBoolean("setup_complete", true).apply()
-            setupComplete = true
-            editingLocations = false
+            val permissionGranted = runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, flags)
+                true
+            }.getOrDefault(false)
+            if (!permissionGranted) {
+                storageError = "Não foi possível autorizar a gravação nesse local. Escolha a pasta novamente e confirme Permitir."
+            } else {
+                val previous = selectedLocation
+                selectedLocation = uri.toString()
+                val edit = prefs.edit()
+                storageCategories.forEach { edit.putString(it.key, selectedLocation) }
+                edit.apply()
+                val created = RetroGamesStorage.initialize(context)
+                if (created) {
+                    prefs.edit().putBoolean("setup_complete", true).apply()
+                    setupComplete = true
+                    editingLocations = false
+                    storageError = ""
+                } else {
+                    selectedLocation = previous
+                    prefs.edit().putBoolean("setup_complete", false).apply()
+                    storageError = "O Android não permitiu criar ou validar todas as pastas. Escolha uma pasta do cartão/USB com permissão de gravação."
+                }
+            }
         }
     }
 
@@ -82,15 +98,23 @@ private fun RetroGamesApp() {
         StorageSetupScreen(
             selectedLocation = selectedLocation,
             isEditing = setupComplete,
+            storageError = storageError,
             onInternal = {
+                val previous = selectedLocation
                 selectedLocation = "internal"
                 val edit = prefs.edit()
                 storageCategories.forEach { edit.putString(it.key, selectedLocation) }
                 edit.apply()
-                RetroGamesStorage.initialize(context)
-                prefs.edit().putBoolean("setup_complete", true).apply()
-                setupComplete = true
-                editingLocations = false
+                if (RetroGamesStorage.initialize(context)) {
+                    prefs.edit().putBoolean("setup_complete", true).apply()
+                    setupComplete = true
+                    editingLocations = false
+                    storageError = ""
+                } else {
+                    selectedLocation = previous
+                    prefs.edit().putBoolean("setup_complete", false).apply()
+                    storageError = "Não foi possível criar a estrutura de pastas na memória interna. Verifique o espaço disponível e tente novamente."
+                }
             },
             onExternal = { folderPicker.launch(null) },
             onCancel = { editingLocations = false }
@@ -113,6 +137,7 @@ private fun RetroGamesApp() {
 private fun StorageSetupScreen(
     selectedLocation: String,
     isEditing: Boolean,
+    storageError: String,
     onInternal: () -> Unit,
     onExternal: () -> Unit,
     onCancel: () -> Unit
@@ -127,6 +152,7 @@ private fun StorageSetupScreen(
             OutlinedButton(onClick = onExternal, modifier = Modifier.fillMaxWidth()) { Text("Cartão SD ou USB / pendrive") }
             Text(when { selectedLocation == "internal" -> "Local escolhido: memória interna"; selectedLocation.isNotBlank() -> "Local externo escolhido"; else -> "Escolha onde criar as pastas" }, color = if (ready) Color(0xFF72E0B5) else Color(0xFFFFC857), fontSize = 13.sp, modifier = Modifier.padding(top = 14.dp, bottom = 18.dp))
             Text("Ao escolher o local e autorizar o acesso, as pastas serão criadas automaticamente.", color = Color(0xFFB8C0D4), fontSize = 12.sp)
+            if (storageError.isNotBlank()) Text(storageError, color = Color(0xFFFF8A80), fontSize = 13.sp)
             if (isEditing) TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text("Cancelar") }
         }
     }
