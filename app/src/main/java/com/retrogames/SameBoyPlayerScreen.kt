@@ -214,23 +214,52 @@ fun SameBoyPlayerScreen(
         }
     }
 
-    // Mapeamento padrão amplo para controles Android, USB e Bluetooth.
-    // Botões extras X/Y funcionam como alternativas para A/B em controles de layouts distintos.
-    fun keyForAndroid(code: Int): Int? = when (code) {
-        KeyEvent.KEYCODE_DPAD_RIGHT -> 0
-        KeyEvent.KEYCODE_DPAD_LEFT -> 1
-        KeyEvent.KEYCODE_DPAD_UP -> 2
-        KeyEvent.KEYCODE_DPAD_DOWN -> 3
-        KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_Z -> 4
-        KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_X -> 5
-        KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_SHIFT_LEFT,
-        KeyEvent.KEYCODE_BUTTON_THUMBL -> 6
-        KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_ENTER,
-        KeyEvent.KEYCODE_BUTTON_THUMBR -> 7
-        KeyEvent.KEYCODE_BUTTON_L1 -> 6
-        KeyEvent.KEYCODE_BUTTON_R1 -> 7
-        else -> null
+    // O perfil padrão é criado uma única vez; alterações do usuário ficam salvas no aparelho.
+    val mappingPrefs = remember(context) {
+        context.getSharedPreferences("retrogames_controller", Context.MODE_PRIVATE)
     }
+    fun defaultControllerMapping(): Map<Int, Int> = mapOf(
+        KeyEvent.KEYCODE_DPAD_RIGHT to 0,
+        KeyEvent.KEYCODE_DPAD_LEFT to 1,
+        KeyEvent.KEYCODE_DPAD_UP to 2,
+        KeyEvent.KEYCODE_DPAD_DOWN to 3,
+        KeyEvent.KEYCODE_BUTTON_A to 4,
+        KeyEvent.KEYCODE_BUTTON_X to 4,
+        KeyEvent.KEYCODE_Z to 4,
+        KeyEvent.KEYCODE_BUTTON_B to 5,
+        KeyEvent.KEYCODE_BUTTON_Y to 5,
+        KeyEvent.KEYCODE_X to 5,
+        KeyEvent.KEYCODE_BUTTON_SELECT to 6,
+        KeyEvent.KEYCODE_SHIFT_LEFT to 6,
+        KeyEvent.KEYCODE_BUTTON_THUMBL to 6,
+        KeyEvent.KEYCODE_BUTTON_START to 7,
+        KeyEvent.KEYCODE_ENTER to 7,
+        KeyEvent.KEYCODE_BUTTON_THUMBR to 7,
+        KeyEvent.KEYCODE_BUTTON_L1 to 6,
+        KeyEvent.KEYCODE_BUTTON_R1 to 7
+    )
+    fun readControllerMapping(): Map<Int, Int> {
+        val defaults = defaultControllerMapping()
+        val saved = mappingPrefs.getString("mapping_v1", null) ?: return defaults
+        val custom = saved.split(",").mapNotNull { item ->
+            val parts = item.split(":")
+            if (parts.size != 2) null else runCatching {
+                parts[0].toInt() to parts[1].toInt()
+            }.getOrNull()
+        }.toMap()
+        return if (custom.isEmpty()) defaults else custom
+    }
+    var controllerMapping by remember { mutableStateOf(readControllerMapping()) }
+    var mappingCaptureFor by remember { mutableStateOf<Int?>(null) }
+    var showControllerSettings by remember { mutableStateOf(false) }
+    fun saveControllerMapping(updated: Map<Int, Int>) {
+        controllerMapping = updated
+        mappingPrefs.edit().putString(
+            "mapping_v1",
+            updated.entries.joinToString(",") { "${it.key}:${it.value}" }
+        ).apply()
+    }
+    fun keyForAndroid(code: Int): Int? = controllerMapping[code]
 
     Surface(
         Modifier.fillMaxSize()
@@ -266,12 +295,22 @@ fun SameBoyPlayerScreen(
                 }
             }
             .onPreviewKeyEvent { event ->
-                val button = keyForAndroid(event.key.keyCode.toInt())
-                if (button == null) false else {
-                    synchronized(lock) {
-                        core.nativeSetButton(button, event.type == KeyEventType.KeyDown)
-                    }
+                val code = event.key.keyCode.toInt()
+                val captureTarget = mappingCaptureFor
+                if (captureTarget != null && event.type == KeyEventType.KeyDown) {
+                    val updated = controllerMapping.filterValues { it != captureTarget } + (code to captureTarget)
+                    saveControllerMapping(updated)
+                    mappingCaptureFor = null
+                    showControllerSettings = true
                     true
+                } else {
+                    val button = keyForAndroid(code)
+                    if (button == null) false else {
+                        synchronized(lock) {
+                            core.nativeSetButton(button, event.type == KeyEventType.KeyDown)
+                        }
+                        true
+                    }
                 }
             }
             .focusable(),
@@ -288,6 +327,50 @@ fun SameBoyPlayerScreen(
                 Text("GAME BOY / COLOR", color = playerAccent, fontSize = 12.sp)
             }
             Text(gameName, color = Color.White, fontSize = 16.sp, maxLines = 1)
+            if (ready && hasPhysicalController) {
+                TextButton(onClick = { showControllerSettings = true }) {
+                    Text("Configurar controle", color = playerAccent)
+                }
+            }
+            if (showControllerSettings) {
+                AlertDialog(
+                    onDismissRequest = {
+                        showControllerSettings = false
+                        mappingCaptureFor = null
+                    },
+                    title = { Text(if (mappingCaptureFor == null) "Mapeamento do controle" else "Pressione o botão desejado") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            listOf("Direita" to 0, "Esquerda" to 1, "Cima" to 2, "Baixo" to 3,
+                                "A" to 4, "B" to 5, "Select" to 6, "Start" to 7).forEach { (label, target) ->
+                                TextButton(
+                                    onClick = { mappingCaptureFor = target; showControllerSettings = false }
+                                ) { Text("Definir $label", color = playerAccent) }
+                            }
+                            TextButton(onClick = {
+                                saveControllerMapping(defaultControllerMapping())
+                                mappingCaptureFor = null
+                            }) { Text("Restaurar padrão", color = Color(0xFFFFC857)) }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            showControllerSettings = false
+                            mappingCaptureFor = null
+                        }) { Text("Fechar") }
+                    }
+                )
+            }
+            if (mappingCaptureFor != null) {
+                AlertDialog(
+                    onDismissRequest = { mappingCaptureFor = null },
+                    title = { Text("Aguardando botão do controle") },
+                    text = { Text("Pressione no controle físico a tecla que deseja associar. A alteração será salva neste aparelho.") },
+                    confirmButton = {
+                        TextButton(onClick = { mappingCaptureFor = null }) { Text("Cancelar") }
+                    }
+                )
+            }
             Box(
                 Modifier.fillMaxWidth().weight(1f)
                     .background(Color(0xFF202A2A), androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
