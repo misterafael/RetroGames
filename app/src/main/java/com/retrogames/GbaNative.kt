@@ -25,6 +25,8 @@ class GbaNative {
     external fun nativeLoadGame(rom: ByteArray): Boolean
     external fun nativeRunFrame()
     external fun nativeCopyFrame(target: IntArray): Boolean
+    external fun nativeReadAudio(target: ShortArray): Int
+    external fun nativeGetAudioSampleRate(): Int
     external fun nativeGetFrameWidth(): Int
     external fun nativeGetFrameHeight(): Int
     external fun nativeSetButton(button: Int, pressed: Boolean)
