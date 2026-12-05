@@ -26,6 +26,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.zip.ZipInputStream
+import com.github.junrar.Junrar
+import org.apache.commons.compress.archivers.sevenz.SevenZFile
 
 private data class StorageCategory(val key: String, val title: String, val description: String)
 private val storageCategories = listOf(
@@ -153,25 +155,55 @@ private fun systemForGameFile(context: android.content.Context, file: StoredFile
         listOf("playstation", "ps1", "psx").any { name.contains(it) } -> "PlayStation e discos"
         else -> null
     }
-    if (guessed != null || extension != "zip") return guessed ?: "Arquivo compactado — conteúdo não identificado"
+    if (guessed != null) return guessed
+
     return runCatching {
-        context.contentResolver.openInputStream(file.uri)?.use { input ->
-            ZipInputStream(input).use { zip ->
-                var entry = zip.nextEntry
-                var checked = 0
-                var detected: String? = null
-                while (entry != null && checked < 500 && detected == null) {
-                    if (!entry.isDirectory) {
-                        val entryExt = entry.name.substringAfterLast('.', "").lowercase()
-                        if (entryExt in supportedGameExtensions && entryExt !in setOf("zip", "7z", "rar")) detected = systemForExtension(entryExt)
-                        checked++
+        when (extension) {
+            "zip" -> context.contentResolver.openInputStream(file.uri)?.use { input ->
+                ZipInputStream(input).use { zip ->
+                    val entries = mutableListOf<String>()
+                    var entry = zip.nextEntry
+                    while (entry != null && entries.size < 500) {
+                        if (!entry.isDirectory) entries.add(entry.name)
+                        entry = zip.nextEntry
                     }
-                    entry = zip.nextEntry
+                    identifySystemFromEntries(entries)
                 }
-                detected ?: "Arquivo compactado — conteúdo não identificado"
             }
+            "7z", "rar" -> {
+                val temp = File.createTempFile("retrogames_scan_", ".$extension", context.cacheDir)
+                try {
+                    context.contentResolver.openInputStream(file.uri)?.use { input ->
+                        temp.outputStream().use { output -> input.copyTo(output) }
+                    } ?: error("Não foi possível ler o arquivo compactado")
+                    val entries = when (extension) {
+                        "7z" -> SevenZFile(temp).use { archive ->
+                            val names = mutableListOf<String>()
+                            var entry = archive.nextEntry
+                            while (entry != null && names.size < 500) {
+                                if (!entry.isDirectory) names.add(entry.name)
+                                entry = archive.nextEntry
+                            }
+                            names
+                        }
+                        else -> Junrar.getContentsDescription(temp).take(500).map { it.fileName }
+                    }
+                    identifySystemFromEntries(entries)
+                } finally {
+                    temp.delete()
+                }
+            }
+            else -> null
         } ?: "Arquivo compactado — conteúdo não identificado"
     }.getOrDefault("Arquivo compactado — conteúdo não identificado")
+}
+
+private fun identifySystemFromEntries(entries: List<String>): String {
+    val detected = entries.asSequence()
+        .map { it.substringAfterLast('.', "").lowercase() }
+        .firstOrNull { it in supportedGameExtensions && it !in setOf("zip", "7z", "rar") }
+    return detected?.let(::systemForExtension)
+        ?: "Arquivo compactado — conteúdo não identificado"
 }
 
 private fun readableSize(bytes: Long): String = when {
