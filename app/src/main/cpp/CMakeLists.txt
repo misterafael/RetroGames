@@ -59,7 +59,14 @@ target_compile_definitions(sameboy_core PRIVATE
 )
 target_compile_options(sameboy_core PRIVATE -Wno-deprecated-declarations)
 
-add_library(retrogames_emulation SHARED sameboy_jni.c)
+add_library(retrogames_emulation SHARED sameboy_jni.c mgba_gba_jni.c)
 target_include_directories(retrogames_emulation PRIVATE "${SAMEBOY_ROOT}" "${SAMEBOY_ROOT}/Core")
 target_compile_features(retrogames_emulation PRIVATE c_std_11)
+# Keep mGBA's public struct layout feature macros consistent in the JNI bridge.
+target_compile_definitions(retrogames_emulation PRIVATE
+    MINIMAL_CORE
+    ENABLE_VFS
+    ENABLE_DIRECTORIES
+    M_CORE_GBA
+)
 target_link_libraries(retrogames_emulation PRIVATE sameboy_core mgba android log)
