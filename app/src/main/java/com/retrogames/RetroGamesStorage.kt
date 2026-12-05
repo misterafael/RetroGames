@@ -53,11 +53,13 @@ object RetroGamesStorage {
      */
     fun downloadGame(context: Context, sourceUrl: String, originalName: String): String? {
         val parsed = runCatching { java.net.URL(sourceUrl) }.getOrNull() ?: return null
-        if (parsed.protocol != "https" || parsed.host != "hh3.gbdev.io") return null
-        val safeName = originalName.substringAfterLast('/').substringAfterLast('\\')
+        if (parsed.protocol != "https" || parsed.host != "hh3.gbdev.io" || parsed.port !in setOf(-1, 443)) return null
+        val safeName = originalName.substringAfterLast('/').substringAfterLast('\\\\')
             .replace(Regex("[^A-Za-z0-9._ -]"), "_").take(120)
         val extension = safeName.substringAfterLast('.', "").lowercase()
         if (safeName.isBlank() || extension !in setOf("gb", "gbc", "gba")) return null
+
+        val maxBytes = 128L * 1024L * 1024L
         return runCatching {
             val connection = (parsed.openConnection() as java.net.HttpURLConnection).apply {
                 connectTimeout = 15000
@@ -65,29 +67,46 @@ object RetroGamesStorage {
                 instanceFollowRedirects = false
                 requestMethod = "GET"
                 setRequestProperty("User-Agent", "RetroGames-Android")
+                setRequestProperty("Accept", "application/octet-stream")
             }
             try {
                 val code = connection.responseCode
                 if (code !in 200..299) return null
-                if (connection.contentLengthLong > 128L * 1024L * 1024L) return null
+                if (connection.contentLengthLong > maxBytes) return null
+
+                fun copyBounded(output: java.io.OutputStream): Long {
+                    var total = 0L
+                    val buffer = ByteArray(32 * 1024)
+                    connection.inputStream.use { input ->
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            if (total > maxBytes) throw IllegalStateException("Arquivo excede o limite permitido")
+                            output.write(buffer, 0, count)
+                        }
+                    }
+                    output.flush()
+                    if (total == 0L) throw IllegalStateException("Arquivo vazio")
+                    return total
+                }
+
                 if (selectedLocation(context) == INTERNAL) {
                     val directory = internalDirectory(context, "games_location") ?: return null
                     val target = uniqueFile(directory, safeName)
                     val copied = runCatching {
-                        connection.inputStream.use { input -> target.outputStream().use { output -> input.copyTo(output) } }
+                        target.outputStream().use { output -> copyBounded(output) }
                     }.isSuccess
-                    if (copied && target.length() > 0L) target.name else { target.delete(); null }
+                    if (copied && target.length() in 1..maxBytes) target.name else { target.delete(); null }
                 } else {
                     val folder = categoryDirectory(context, "games_location") ?: return null
                     val targetName = uniqueDocumentName(folder, safeName)
                     val target = folder.createFile("application/octet-stream", targetName) ?: return null
                     val copied = runCatching {
-                        connection.inputStream.use { input ->
-                            context.contentResolver.openOutputStream(target.uri)?.use { output -> input.copyTo(output) }
-                                ?: error("Não foi possível gravar o arquivo")
-                        }
+                        context.contentResolver.openOutputStream(target.uri)?.use { output -> copyBounded(output) }
+                            ?: error("Não foi possível gravar o arquivo")
                     }.isSuccess
-                    if (copied && target.length() > 0L) targetName else { target.delete(); null }
+                    if (copied && target.length() in 1..maxBytes) targetName else { target.delete(); null }
                 }
             } finally {
                 connection.disconnect()
