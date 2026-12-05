@@ -48,7 +48,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val updateTopic = if (BuildConfig.UPDATE_CHANNEL == "test") "retrogames-test" else "retrogames-public"
+        val updatePreferences = getSharedPreferences("retrogames_updates", MODE_PRIVATE)
+        val previousTopic = updatePreferences.getString("update_topic", null)
+        if (previousTopic != null && previousTopic != updateTopic) {
+            FirebaseMessaging.getInstance().unsubscribeFromTopic(previousTopic)
+        }
         FirebaseMessaging.getInstance().subscribeToTopic(updateTopic)
+        updatePreferences.edit().putString("update_topic", updateTopic).apply()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 4101)
