@@ -25,12 +25,18 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 private val gbaBackground = Color(0xFF10131C)
 private val gbaAccent = Color(0xFF72E0B5)
+private val gbaSaveScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 /** Tela interna inicial do Game Boy Advance. Toda chamada JNI é serializada pelo lock. */
 @Composable
@@ -40,6 +46,7 @@ fun GbaPlayerScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val core = remember { GbaNative() }
     val lock = remember { Any() }
     val pixels = remember { IntArray(240 * 160) }
@@ -51,9 +58,30 @@ fun GbaPlayerScreen(
     var ready by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var pressed by remember { mutableStateOf(setOf<Int>()) }
+    var romBytesForSave by remember { mutableStateOf<ByteArray?>(null) }
+    val latestReady by rememberUpdatedState(ready)
+    val latestRomBytes by rememberUpdatedState(romBytesForSave)
 
-    DisposableEffect(core) {
+    fun saveBatteryNow() {
+        val rom = latestRomBytes ?: return
+        val save = synchronized(lock) {
+            if (latestReady) core.nativeGetBatterySave() else null
+        } ?: return
+        if (save.isNotEmpty()) {
+            gbaSaveScope.launch {
+                RetroGamesStorage.writeGbaSave(context.applicationContext, gameName, rom, save)
+            }
+        }
+    }
+
+    DisposableEffect(core, lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) saveBatteryNow()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            saveBatteryNow()
             audioTrack?.let { track ->
                 runCatching { track.pause() }
                 runCatching { track.flush() }
@@ -61,6 +89,15 @@ fun GbaPlayerScreen(
                 track.release()
             }
             synchronized(lock) { core.nativeClose() }
+        }
+    }
+
+    LaunchedEffect(ready) {
+        if (ready) {
+            while (true) {
+                delay(15_000)
+                saveBatteryNow()
+            }
         }
     }
 
@@ -89,7 +126,17 @@ fun GbaPlayerScreen(
             loading = false
             return@LaunchedEffect
         }
-        val loaded = withContext(Dispatchers.Default) { synchronized(lock) { core.nativeLoadGame(rom) } }
+        romBytesForSave = rom
+        val existingSave = withContext(Dispatchers.IO) {
+            RetroGamesStorage.readGbaSave(context.applicationContext, gameName, rom)
+        }
+        val loaded = withContext(Dispatchers.Default) {
+            synchronized(lock) {
+                val gameLoaded = core.nativeLoadGame(rom)
+                if (gameLoaded && existingSave != null) core.nativeLoadBatterySave(existingSave)
+                gameLoaded
+            }
+        }
         if (loaded) {
             bitmap = Bitmap.createBitmap(240, 160, Bitmap.Config.ARGB_8888)
             val sampleRate = withContext(Dispatchers.Default) { synchronized(lock) { core.nativeGetAudioSampleRate() } }
