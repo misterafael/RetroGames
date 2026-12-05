@@ -1,6 +1,9 @@
 package com.retrogames
 
 import android.graphics.Bitmap
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioTrack
 import android.view.KeyEvent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -125,6 +128,38 @@ fun SameBoyPlayerScreen(
         ready = loaded
         loading = false
         if (!loaded) error = "O núcleo não conseguiu carregar este arquivo. Verifique se a ROM é GB ou GBC válida."
+    }
+
+    LaunchedEffect(ready) {
+        if (ready) {
+            val sampleRate = 44100
+            val minBuffer = AudioTrack.getMinBufferSize(
+                sampleRate, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT
+            ).coerceAtLeast(4096)
+            val track = AudioTrack(
+                AudioManager.STREAM_MUSIC,
+                sampleRate,
+                AudioFormat.CHANNEL_OUT_STEREO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                minBuffer,
+                AudioTrack.MODE_STREAM
+            )
+            try {
+                track.play()
+                while (true) {
+                    val audio = core.nativeReadAudio(2048)
+                    if (audio != null && audio.isNotEmpty()) {
+                        track.write(audio, 0, audio.size, AudioTrack.WRITE_BLOCKING)
+                    } else {
+                        delay(4)
+                    }
+                }
+            } finally {
+                runCatching { track.pause() }
+                runCatching { track.flush() }
+                track.release()
+            }
+        }
     }
 
     LaunchedEffect(ready) {
