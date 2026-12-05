@@ -33,7 +33,7 @@ private data class AvailableUpdate(
 )
 
 @Composable
-fun AppUpdateChecker() {
+fun AppUpdateChecker(startDownloadOnOpen: Boolean = false) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var update by remember { mutableStateOf<AvailableUpdate?>(null) }
@@ -46,6 +46,18 @@ fun AppUpdateChecker() {
     LaunchedEffect(Unit) {
         update = withContext(Dispatchers.IO) { fetchAvailableUpdate(context.packageName, context.packageManager) }
         checking = false
+        val available = update
+        if (startDownloadOnOpen && available != null) {
+            downloading = true
+            val result = withContext(Dispatchers.IO) { downloadUpdate(available.downloadUrl, context.cacheDir) }
+            result.onSuccess {
+                downloadedApk = it
+                message = ""
+            }.onFailure {
+                message = "Não foi possível baixar a atualização. Verifique a conexão e tente novamente."
+            }
+            downloading = false
+        }
     }
 
     val currentUpdate = update
