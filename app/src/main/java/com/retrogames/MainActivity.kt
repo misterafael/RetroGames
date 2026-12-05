@@ -187,7 +187,7 @@ private fun systemForGameFile(context: android.content.Context, file: StoredFile
                             }
                             names
                         }
-                        else -> Junrar.getContentsDescription(temp).take(500).map { it.fileName }
+                        else -> Junrar.getContentsDescription(temp).take(500).map { it.path }
                     }
                     identifySystemFromEntries(entries)
                 } finally {
