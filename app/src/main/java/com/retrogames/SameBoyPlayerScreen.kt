@@ -22,12 +22,19 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private val playerBackground = Color(0xFF10131C)
 private val playerAccent = Color(0xFF72E0B5)
+private val sameBoySaveScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 /**
  * Player interno inicial para Game Boy / Game Boy Color.
@@ -46,9 +53,28 @@ fun SameBoyPlayerScreen(
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var frameBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var romBytesForSave by remember { mutableStateOf<ByteArray?>(null) }
+    val latestReady by rememberUpdatedState(ready)
+    val latestRomBytes by rememberUpdatedState(romBytesForSave)
+    val lifecycleOwner = context as? LifecycleOwner
 
-    DisposableEffect(core) {
+    DisposableEffect(core, lifecycleOwner) {
+        fun saveBattery() {
+            val rom = latestRomBytes ?: return
+            val bytes = synchronized(lock) { if (latestReady) core.nativeGetBatterySave() else null }
+            if (bytes != null && bytes.isNotEmpty()) {
+                sameBoySaveScope.launch {
+                    RetroGamesStorage.writeSameBoySave(context.applicationContext, gameName, rom, bytes)
+                }
+            }
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) saveBattery()
+        }
+        lifecycleOwner?.lifecycle?.addObserver(observer)
         onDispose {
+            lifecycleOwner?.lifecycle?.removeObserver(observer)
+            saveBattery()
             synchronized(lock) { core.nativeClose() }
         }
     }
@@ -85,8 +111,16 @@ fun SameBoyPlayerScreen(
             error = it.message ?: "Não foi possível ler o jogo selecionado."
             return@LaunchedEffect
         }
+        romBytesForSave = rom
+        val existingSave = withContext(Dispatchers.IO) {
+            RetroGamesStorage.readSameBoySave(context.applicationContext, gameName, rom)
+        }
         val loaded = withContext(Dispatchers.Default) {
-            synchronized(lock) { core.nativeLoadGame(rom) }
+            synchronized(lock) {
+                val gameLoaded = core.nativeLoadGame(rom)
+                if (gameLoaded && existingSave != null) core.nativeLoadBatterySave(existingSave)
+                gameLoaded
+            }
         }
         ready = loaded
         loading = false
