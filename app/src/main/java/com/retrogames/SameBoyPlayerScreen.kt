@@ -63,6 +63,8 @@ fun SameBoyPlayerScreen(
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var frameBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    val framePixels = remember { IntArray(160 * 144) }
+    var frameVersion by remember { mutableStateOf(0) }
     var romBytesForSave by remember { mutableStateOf<ByteArray?>(null) }
     val latestReady by rememberUpdatedState(ready)
     val latestRomBytes by rememberUpdatedState(romBytesForSave)
@@ -160,6 +162,7 @@ fun SameBoyPlayerScreen(
                 gameLoaded
             }
         }
+        if (loaded) frameBitmap = Bitmap.createBitmap(160, 144, Bitmap.Config.ARGB_8888)
         ready = loaded
         loading = false
         if (!loaded) error = "O núcleo não conseguiu carregar este arquivo. Verifique se a ROM é GB ou GBC válida."
@@ -200,14 +203,15 @@ fun SameBoyPlayerScreen(
     LaunchedEffect(ready) {
         if (ready) {
             while (true) {
-                val pixels = withContext(Dispatchers.Default) {
+                val copied = withContext(Dispatchers.Default) {
                     synchronized(lock) {
                         core.nativeRunFrame()
-                        core.nativeGetFrame()
+                        core.nativeCopyFrame(framePixels)
                     }
                 }
-                if (pixels != null && pixels.size == 160 * 144) {
-                    frameBitmap = Bitmap.createBitmap(pixels, 160, 144, Bitmap.Config.ARGB_8888)
+                if (copied) {
+                    frameBitmap?.setPixels(framePixels, 0, 160, 0, 0, 160, 144)
+                    frameVersion++
                 }
                 delay(16)
             }
@@ -380,11 +384,13 @@ fun SameBoyPlayerScreen(
                 when {
                     loading -> CircularProgressIndicator(color = playerAccent)
                     error != null -> Text(error!!, color = Color(0xFFFFC857))
-                    frameBitmap != null -> Image(
-                        bitmap = frameBitmap!!.asImageBitmap(),
-                        contentDescription = "Tela do jogo $gameName",
-                        modifier = Modifier.fillMaxWidth().aspectRatio(160f / 144f)
-                    )
+                    frameBitmap != null -> key(frameVersion) {
+                        Image(
+                            bitmap = frameBitmap!!.asImageBitmap(),
+                            contentDescription = "Tela do jogo $gameName",
+                            modifier = Modifier.fillMaxWidth().aspectRatio(160f / 144f)
+                        )
+                    }
                     else -> Text("Preparando jogo...", color = Color.White)
                 }
             }
