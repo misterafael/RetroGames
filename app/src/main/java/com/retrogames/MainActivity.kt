@@ -379,8 +379,7 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
     }
     val recentIds = remember {
         mutableStateListOf<String>().apply {
-            addAll(prefsHome.getString("recent_game_ids", "").orEmpty().split("\
-").filter { it.isNotBlank() }.take(4))
+            addAll(prefsHome.getString("recent_game_ids", "").orEmpty().split("\n").filter { it.isNotBlank() }.take(4))
         }
     }
     fun gameId(game: GameEntry) = game.uri.toString()
@@ -394,8 +393,7 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
         recentIds.remove(id)
         recentIds.add(0, id)
         while (recentIds.size > 4) recentIds.removeAt(recentIds.lastIndex)
-        prefsHome.edit().putString("recent_game_ids", recentIds.joinToString("\
-")).apply()
+        prefsHome.edit().putString("recent_game_ids", recentIds.joinToString("\n")).apply()
     }
     val favoriteGames = games.filter { gameId(it) in favoriteIds }
     val recentGames = recentIds.mapNotNull { id -> games.firstOrNull { gameId(it) == id } }.take(4)
