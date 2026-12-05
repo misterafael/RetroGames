@@ -60,8 +60,7 @@ object RetroGamesStorage {
                 } ?: return null
                 target.name
             } else {
-                val tree = storedTreeUri(context, "games_location") ?: return null
-                val folder = DocumentFile.fromTreeUri(context, tree) ?: return null
+                val folder = categoryDirectory(context, "games_location") ?: return null
                 val name = uniqueDocumentName(folder, destinationName)
                 val mime = context.contentResolver.getType(sourceUri) ?: "application/octet-stream"
                 val target = folder.createFile(mime, name) ?: return null
@@ -127,8 +126,7 @@ object RetroGamesStorage {
                     }
                 }
         }
-        storedTreeUri(context, key)?.let { uri ->
-            val root = DocumentFile.fromTreeUri(context, uri)
+        categoryDirectory(context, key)?.let { root ->
             fun scan(folder: DocumentFile, depth: Int) {
                 if (depth > maxDepth) return
                 folder.listFiles().forEach { file ->
@@ -139,7 +137,7 @@ object RetroGamesStorage {
                     }
                 }
             }
-            if (root != null && root.isDirectory) runCatching { scan(root, 0) }
+            if (root.isDirectory) runCatching { scan(root, 0) }
         }
         return result.sortedBy { it.name.lowercase() }
     }
@@ -158,9 +156,8 @@ object RetroGamesStorage {
                 copied++
             }
         }
-        storedTreeUri(context, "saves_location")?.let { treeUri ->
-            val root = DocumentFile.fromTreeUri(context, treeUri)
-            if (root != null && root.isDirectory) {
+        categoryDirectory(context, "saves_location")?.let { root ->
+            if (root.isDirectory) {
                 val backups = root.findFile("Backups")?.takeIf { it.isDirectory } ?: root.createDirectory("Backups")
                 val targetRoot = backups?.createDirectory(stamp)
                 if (targetRoot != null) {
@@ -197,6 +194,18 @@ object RetroGamesStorage {
         if (selectedLocation(context) != INTERNAL) return null
         val folder = folders[key] ?: return null
         return File(File(context.filesDir, ROOT_FOLDER), folder).apply { mkdirs() }
+    }
+
+    private fun categoryDirectory(context: Context, key: String): DocumentFile? {
+        val selected = selectedLocation(context)
+        if (selected.isBlank() || selected == INTERNAL) return null
+        val folder = folders[key] ?: return null
+        val chosenRoot = DocumentFile.fromTreeUri(context, Uri.parse(selected)) ?: return null
+        if (!chosenRoot.isDirectory) return null
+        val appRoot = chosenRoot.findFile(ROOT_FOLDER)?.takeIf { it.isDirectory }
+            ?: chosenRoot.createDirectory(ROOT_FOLDER)
+        return appRoot?.findFile(folder)?.takeIf { it.isDirectory }
+            ?: appRoot?.createDirectory(folder)
     }
 
     private fun storedTreeUri(context: Context, key: String): Uri? {
