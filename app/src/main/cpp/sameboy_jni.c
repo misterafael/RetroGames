@@ -70,6 +70,19 @@ Java_com_retrogames_SameBoyNative_nativeRunFrame(JNIEnv *env, jobject thiz)
     if (gameboy) GB_run_frame(gameboy);
 }
 
+JNIEXPORT jboolean JNICALL
+Java_com_retrogames_SameBoyNative_nativeCopyFrame(JNIEnv *env, jobject thiz, jintArray target)
+{
+    (void) thiz;
+    if (!gameboy || !target) return JNI_FALSE;
+    const jsize count = 160 * 144;
+    if ((*env)->GetArrayLength(env, target) < count) return JNI_FALSE;
+    const uint32_t *pixels = GB_get_pixels_output(gameboy);
+    if (!pixels) return JNI_FALSE;
+    (*env)->SetIntArrayRegion(env, target, 0, count, (const jint *) pixels);
+    return JNI_TRUE;
+}
+
 JNIEXPORT jintArray JNICALL
 Java_com_retrogames_SameBoyNative_nativeGetFrame(JNIEnv *env, jobject thiz)
 {
