@@ -40,6 +40,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.snapshotFlow
 
 private val playerBackground = Color(0xFF10131C)
 private val playerAccent = Color(0xFF72E0B5)
@@ -66,6 +68,8 @@ fun SameBoyPlayerScreen(
     val framePixels = remember { IntArray(160 * 144) }
     var frameVersion by remember { mutableStateOf(0) }
     var romBytesForSave by remember { mutableStateOf<ByteArray?>(null) }
+    var showSavePrompt by remember { mutableStateOf(false) }
+    var saveDecision by remember { mutableStateOf<Boolean?>(null) }
     val latestReady by rememberUpdatedState(ready)
     val latestRomBytes by rememberUpdatedState(romBytesForSave)
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -119,6 +123,21 @@ fun SameBoyPlayerScreen(
         }
     }
 
+
+    if (showSavePrompt) {
+        AlertDialog(
+            onDismissRequest = { saveDecision = false },
+            title = { Text("Partida salva encontrada") },
+            text = { Text("Este jogo já tem dados salvos. Deseja continuar de onde parou ou começar uma nova partida? A partida anterior será guardada em um backup.") },
+            confirmButton = {
+                TextButton(onClick = { saveDecision = true }) { Text("Continuar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { saveDecision = false }) { Text("Novo jogo") }
+            }
+        )
+    }
+
     LaunchedEffect(gameUri) {
         loading = true
         error = null
@@ -155,10 +174,20 @@ fun SameBoyPlayerScreen(
         val existingSave = withContext(Dispatchers.IO) {
             RetroGamesStorage.readSameBoySave(context.applicationContext, gameName, rom)
         }
+        val shouldContinue = if (existingSave != null) {
+            showSavePrompt = true
+            val choice = snapshotFlow { saveDecision }.first { it != null } == true
+            showSavePrompt = false
+            if (!choice) {
+                // Preserve the previous progress before starting a fresh session.
+                withContext(Dispatchers.IO) { RetroGamesStorage.createSavesBackup(context.applicationContext) }
+            }
+            choice
+        } else false
         val loaded = withContext(Dispatchers.Default) {
             synchronized(lock) {
                 val gameLoaded = core.nativeLoadGame(rom)
-                if (gameLoaded && existingSave != null) core.nativeLoadBatterySave(existingSave)
+                if (gameLoaded && shouldContinue) core.nativeLoadBatterySave(existingSave!!)
                 gameLoaded
             }
         }
