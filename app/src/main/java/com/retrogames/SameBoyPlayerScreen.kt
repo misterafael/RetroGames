@@ -214,15 +214,21 @@ fun SameBoyPlayerScreen(
         }
     }
 
+    // Mapeamento padrão amplo para controles Android, USB e Bluetooth.
+    // Botões extras X/Y funcionam como alternativas para A/B em controles de layouts distintos.
     fun keyForAndroid(code: Int): Int? = when (code) {
         KeyEvent.KEYCODE_DPAD_RIGHT -> 0
         KeyEvent.KEYCODE_DPAD_LEFT -> 1
         KeyEvent.KEYCODE_DPAD_UP -> 2
         KeyEvent.KEYCODE_DPAD_DOWN -> 3
-        KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_Z -> 4
-        KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_X -> 5
-        KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_SHIFT_LEFT -> 6
-        KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_ENTER -> 7
+        KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_Z -> 4
+        KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_X -> 5
+        KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_SHIFT_LEFT,
+        KeyEvent.KEYCODE_BUTTON_THUMBL -> 6
+        KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_ENTER,
+        KeyEvent.KEYCODE_BUTTON_THUMBR -> 7
+        KeyEvent.KEYCODE_BUTTON_L1 -> 6
+        KeyEvent.KEYCODE_BUTTON_R1 -> 7
         else -> null
     }
 
