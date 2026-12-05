@@ -106,7 +106,7 @@ fun SameBoyPlayerScreen(
     Surface(
         Modifier.fillMaxSize()
             .onPreviewKeyEvent { event ->
-                val button = keyForAndroid(event.nativeKeyEvent.keyCode)
+                val button = keyForAndroid(event.key.keyCode.toInt())
                 if (button == null) false else {
                     synchronized(lock) {
                         core.nativeSetButton(button, event.type == KeyEventType.KeyDown)
