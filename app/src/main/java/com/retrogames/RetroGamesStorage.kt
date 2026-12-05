@@ -47,6 +47,54 @@ object RetroGamesStorage {
     fun internalConfigurationsDirectory(context: Context): File? = internalDirectory(context, "config_location")
     fun internalAuxiliaryFilesDirectory(context: Context): File? = internalDirectory(context, "auxiliary_location")
 
+    /**
+     * Baixa somente arquivos do catálogo Homebrew Hub, por HTTPS, sem sobrescrever
+     * arquivos existentes e mantendo o destino de armazenamento escolhido pelo usuário.
+     */
+    fun downloadGame(context: Context, sourceUrl: String, originalName: String): String? {
+        val parsed = runCatching { java.net.URL(sourceUrl) }.getOrNull() ?: return null
+        if (parsed.protocol != "https" || parsed.host != "hh3.gbdev.io") return null
+        val safeName = originalName.substringAfterLast('/').substringAfterLast('\\')
+            .replace(Regex("[^A-Za-z0-9._ -]"), "_").take(120)
+        val extension = safeName.substringAfterLast('.', "").lowercase()
+        if (safeName.isBlank() || extension !in setOf("gb", "gbc", "gba")) return null
+        return runCatching {
+            val connection = (parsed.openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = 15000
+                readTimeout = 60000
+                instanceFollowRedirects = false
+                requestMethod = "GET"
+                setRequestProperty("User-Agent", "RetroGames-Android")
+            }
+            try {
+                val code = connection.responseCode
+                if (code !in 200..299) return null
+                if (connection.contentLengthLong > 128L * 1024L * 1024L) return null
+                if (selectedLocation(context) == INTERNAL) {
+                    val directory = internalDirectory(context, "games_location") ?: return null
+                    val target = uniqueFile(directory, safeName)
+                    val copied = runCatching {
+                        connection.inputStream.use { input -> target.outputStream().use { output -> input.copyTo(output) } }
+                    }.isSuccess
+                    if (copied && target.length() > 0L) target.name else { target.delete(); null }
+                } else {
+                    val folder = categoryDirectory(context, "games_location") ?: return null
+                    val targetName = uniqueDocumentName(folder, safeName)
+                    val target = folder.createFile("application/octet-stream", targetName) ?: return null
+                    val copied = runCatching {
+                        connection.inputStream.use { input ->
+                            context.contentResolver.openOutputStream(target.uri)?.use { output -> input.copyTo(output) }
+                                ?: error("Não foi possível gravar o arquivo")
+                        }
+                    }.isSuccess
+                    if (copied && target.length() > 0L) targetName else { target.delete(); null }
+                }
+            } finally {
+                connection.disconnect()
+            }
+        }.getOrNull()
+    }
+
     /** Importa uma partida selecionada pelo usuário diretamente para a pasta Saves. */
     fun importSave(context: Context, sourceUri: Uri): String? {
         val name = queryDisplayName(context, sourceUri) ?: return null
