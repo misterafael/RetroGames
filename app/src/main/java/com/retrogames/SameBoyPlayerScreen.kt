@@ -1,9 +1,12 @@
 package com.retrogames
 
+import android.content.Context
 import android.graphics.Bitmap
+import android.hardware.input.InputManager
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
+import android.view.InputDevice
 import android.view.KeyEvent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -60,6 +63,33 @@ fun SameBoyPlayerScreen(
     val latestReady by rememberUpdatedState(ready)
     val latestRomBytes by rememberUpdatedState(romBytesForSave)
     val lifecycleOwner = LocalLifecycleOwner.current
+    val inputManager = remember(context) {
+        context.getSystemService(Context.INPUT_SERVICE) as InputManager
+    }
+    fun connectedGamepad(): Boolean = InputDevice.getDeviceIds().any { id ->
+        val device = InputDevice.getDevice(id)
+        device != null && !device.isVirtual &&
+            ((device.sources and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
+             (device.sources and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK)
+    }
+    var hasPhysicalController by remember { mutableStateOf(connectedGamepad()) }
+
+    DisposableEffect(inputManager) {
+        val listener = object : InputManager.InputDeviceListener {
+            override fun onInputDeviceAdded(deviceId: Int) {
+                hasPhysicalController = connectedGamepad()
+            }
+            override fun onInputDeviceRemoved(deviceId: Int) {
+                hasPhysicalController = connectedGamepad()
+            }
+            override fun onInputDeviceChanged(deviceId: Int) {
+                hasPhysicalController = connectedGamepad()
+            }
+        }
+        inputManager.registerInputDeviceListener(listener, null)
+        hasPhysicalController = connectedGamepad()
+        onDispose { inputManager.unregisterInputDeviceListener(listener) }
+    }
 
     DisposableEffect(core, lifecycleOwner) {
         fun saveBattery() {
@@ -233,7 +263,7 @@ fun SameBoyPlayerScreen(
                     else -> Text("Preparando jogo...", color = Color.White)
                 }
             }
-            if (ready) {
+            if (ready && !hasPhysicalController) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         PlayerKey("▲", 2, core, lock)
@@ -253,10 +283,13 @@ fun SameBoyPlayerScreen(
                     }
                 }
             }
-            Text(
-                "Controles físicos: direcional, A, B, Select e Start",
-                color = Color(0xFFADB7CB), fontSize = 11.sp
-            )
+            if (ready) {
+                Text(
+                    if (hasPhysicalController) "Controle físico conectado — controles virtuais ocultos"
+                    else "Controles virtuais ativos • conecte um controle para ocultá-los",
+                    color = Color(0xFFADB7CB), fontSize = 11.sp
+                )
+            }
             Spacer(Modifier.height(4.dp))
         }
     }
