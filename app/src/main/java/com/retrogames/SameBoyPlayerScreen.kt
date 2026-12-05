@@ -58,8 +58,26 @@ fun SameBoyPlayerScreen(
         error = null
         val romResult = withContext(Dispatchers.IO) {
             runCatching {
-                context.contentResolver.openInputStream(gameUri)?.use { it.readBytes() }
-                    ?: error("Não foi possível ler o jogo selecionado.")
+                val maxRomBytes = 8L * 1024L * 1024L
+                context.contentResolver.openInputStream(gameUri)?.use { input ->
+                    val output = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(16 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > maxRomBytes) {
+                            throw IllegalArgumentException("Arquivo muito grande para Game Boy / Game Boy Color (limite de 8 MB).")
+                        }
+                        output.write(buffer, 0, count)
+                    }
+                    val bytes = output.toByteArray()
+                    if (bytes.size < 0x150) {
+                        throw IllegalArgumentException("Arquivo pequeno demais para ser uma ROM válida de Game Boy.")
+                    }
+                    bytes
+                } ?: error("Não foi possível ler o jogo selecionado.")
             }
         }
         val rom = romResult.getOrElse {
