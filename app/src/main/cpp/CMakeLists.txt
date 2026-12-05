@@ -3,7 +3,8 @@ project(retrogames_native C)
 
 include(FetchContent)
 
-# SameBoy is pinned to an audited upstream commit. Do not replace with a moving branch.
+# Build SameBoy's public native core directly. The libretro frontend requires
+# generated boot-ROM C files; it is not needed by this JNI integration.
 FetchContent_Declare(
     sameboy
     GIT_REPOSITORY https://github.com/LIJI32/SameBoy.git
@@ -27,37 +28,19 @@ set(SAMEBOY_SOURCES
     ${SAMEBOY_ROOT}/Core/save_state.c
     ${SAMEBOY_ROOT}/Core/random.c
     ${SAMEBOY_ROOT}/Core/rumble.c
-    ${SAMEBOY_ROOT}/libretro/agb_boot.c
-    ${SAMEBOY_ROOT}/libretro/cgb_boot.c
-    ${SAMEBOY_ROOT}/libretro/cgb0_boot.c
-    ${SAMEBOY_ROOT}/libretro/mgb_boot.c
-    ${SAMEBOY_ROOT}/libretro/dmg_boot.c
-    ${SAMEBOY_ROOT}/libretro/sgb_boot.c
-    ${SAMEBOY_ROOT}/libretro/sgb2_boot.c
-    ${SAMEBOY_ROOT}/libretro/libretro.c
 )
 
 add_library(sameboy_core STATIC ${SAMEBOY_SOURCES})
-target_include_directories(sameboy_core PRIVATE
-    ${SAMEBOY_ROOT}
-    ${SAMEBOY_ROOT}/Core
-    ${SAMEBOY_ROOT}/libretro
-)
+target_include_directories(sameboy_core PUBLIC ${SAMEBOY_ROOT} ${SAMEBOY_ROOT}/Core)
 target_compile_features(sameboy_core PRIVATE c_std_11)
 target_compile_definitions(sameboy_core PRIVATE
-    GB_DISABLE_TIMEKEEPING
-    GB_DISABLE_REWIND
-    GB_DISABLE_DEBUGGER
-    GB_DISABLE_CHEATS
-    GB_DISABLE_CHEAT_SEARCH
-    GB_VERSION="0.16"
-    GB_COPYRIGHT_YEAR="2026"
+    GB_DISABLE_TIMEKEEPING GB_DISABLE_REWIND GB_DISABLE_DEBUGGER
+    GB_DISABLE_CHEATS GB_DISABLE_CHEAT_SEARCH
+    GB_VERSION="0.16" GB_COPYRIGHT_YEAR="2026"
 )
 target_compile_options(sameboy_core PRIVATE -Wno-deprecated-declarations)
 
 add_library(retrogames_emulation SHARED sameboy_jni.c)
-target_include_directories(retrogames_emulation PRIVATE
-    ${SAMEBOY_ROOT}/libretro
-)
+target_include_directories(retrogames_emulation PRIVATE ${SAMEBOY_ROOT} ${SAMEBOY_ROOT}/Core)
 target_compile_features(retrogames_emulation PRIVATE c_std_11)
 target_link_libraries(retrogames_emulation PRIVATE sameboy_core android log)
