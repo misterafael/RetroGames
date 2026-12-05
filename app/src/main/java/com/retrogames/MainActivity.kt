@@ -200,11 +200,25 @@ private fun systemForGameFile(context: android.content.Context, file: StoredFile
 }
 
 private fun identifySystemFromEntries(entries: List<String>): String {
-    val detected = entries.asSequence()
+    val detectedSystems = entries.asSequence()
         .map { it.substringAfterLast('.', "").lowercase() }
-        .firstOrNull { it in supportedGameExtensions && it !in setOf("zip", "7z", "rar") }
-    return detected?.let(::systemForExtension)
-        ?: "Arquivo compactado — conteúdo não identificado"
+        .filter { it in supportedGameExtensions && it !in setOf("zip", "7z", "rar") }
+        .map(::systemForExtension)
+        .distinct()
+        .toList()
+
+    if (detectedSystems.isEmpty()) {
+        return "Arquivo compactado — conteúdo não identificado"
+    }
+
+    // Extensões genéricas como .bin e .rom não devem sobrepor uma plataforma
+    // identificada por extensões mais específicas no mesmo arquivo.
+    val specificSystems = detectedSystems.filterNot { it == "Outros formatos / Arcade" }
+    return when (specificSystems.size) {
+        0 -> "Outros formatos / Arcade"
+        1 -> specificSystems.first()
+        else -> "Arquivo compactado — múltiplas plataformas"
+    }
 }
 
 private fun readableSize(bytes: Long): String = when {
