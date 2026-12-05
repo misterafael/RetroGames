@@ -311,17 +311,7 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
                                         Text("${game.location} • ${game.size}", color = Color(0xFFADB7CB), fontSize = 12.sp)
                                     }
                                     OutlinedButton(onClick = {
-                                        val extension = game.name.substringAfterLast('.', "").lowercase()
-                                        val mime = when (extension) {
-                                            "zip" -> "application/zip"
-                                            "iso" -> "application/x-iso9660-image"
-                                            else -> "application/octet-stream"
-                                        }
-                                        val openIntent = Intent(Intent.ACTION_VIEW).apply {
-                                            setDataAndType(game.uri, mime)
-                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                        }
-                                        runCatching { context.startActivity(Intent.createChooser(openIntent, "Abrir ${game.name} com")) }
+                                        EmulatorManager.openGame(context, game.uri, game.name, game.system)
                                     }) { Text("Abrir") }
                                 }
                             }
