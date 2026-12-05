@@ -1,6 +1,9 @@
 package com.retrogames
 
 import android.graphics.Bitmap
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioTrack
 import android.view.KeyEvent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -40,6 +43,8 @@ fun GbaPlayerScreen(
     val core = remember { GbaNative() }
     val lock = remember { Any() }
     val pixels = remember { IntArray(240 * 160) }
+    val audioSamples = remember { ShortArray(4096) }
+    var audioTrack by remember { mutableStateOf<AudioTrack?>(null) }
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
     var frameVersion by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(true) }
@@ -48,7 +53,15 @@ fun GbaPlayerScreen(
     var pressed by remember { mutableStateOf(setOf<Int>()) }
 
     DisposableEffect(core) {
-        onDispose { synchronized(lock) { core.nativeClose() } }
+        onDispose {
+            audioTrack?.let { track ->
+                runCatching { track.pause() }
+                runCatching { track.flush() }
+                runCatching { track.stop() }
+                track.release()
+            }
+            synchronized(lock) { core.nativeClose() }
+        }
     }
 
     LaunchedEffect(gameUri) {
@@ -77,19 +90,48 @@ fun GbaPlayerScreen(
             return@LaunchedEffect
         }
         val loaded = withContext(Dispatchers.Default) { synchronized(lock) { core.nativeLoadGame(rom) } }
-        if (loaded) bitmap = Bitmap.createBitmap(240, 160, Bitmap.Config.ARGB_8888)
+        if (loaded) {
+            bitmap = Bitmap.createBitmap(240, 160, Bitmap.Config.ARGB_8888)
+            val sampleRate = withContext(Dispatchers.Default) { synchronized(lock) { core.nativeGetAudioSampleRate() } }
+                .takeIf { it in 8_000..192_000 } ?: 32_768
+            val minBuffer = AudioTrack.getMinBufferSize(
+                sampleRate, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT
+            )
+            if (minBuffer > 0) {
+                audioTrack = runCatching {
+                    AudioTrack(
+                        AudioManager.STREAM_MUSIC,
+                        sampleRate,
+                        AudioFormat.CHANNEL_OUT_STEREO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                        maxOf(minBuffer, 8192),
+                        AudioTrack.MODE_STREAM
+                    ).also { track ->
+                        if (track.state == AudioTrack.STATE_INITIALIZED) track.play() else track.release()
+                    }.takeIf { it.state == AudioTrack.STATE_INITIALIZED }
+                }.getOrNull()
+            }
+        }
         ready = loaded
         loading = false
         if (!loaded) error = "O núcleo mGBA não conseguiu carregar esta ROM."
     }
 
-    LaunchedEffect(ready) {
+    LaunchedEffect(ready, audioTrack) {
         if (ready) {
             while (true) {
+                val track = audioTrack
                 val copied = withContext(Dispatchers.Default) {
                     synchronized(lock) {
                         core.nativeRunFrame()
-                        core.nativeCopyFrame(pixels)
+                        val frameCopied = core.nativeCopyFrame(pixels)
+                        if (frameCopied) {
+                            val sampleCount = core.nativeReadAudio(audioSamples)
+                            if (sampleCount > 0 && track?.state == AudioTrack.STATE_INITIALIZED) {
+                                track.write(audioSamples, 0, sampleCount, AudioTrack.WRITE_BLOCKING)
+                            }
+                        }
+                        frameCopied
                     }
                 }
                 if (copied) {
