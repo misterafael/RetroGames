@@ -174,7 +174,10 @@ jobs:
                       "download_url": os.environ["RELEASE_DOWNLOAD_URL"],
                       "release_url": os.environ["RELEASE_PAGE_URL"]
                   },
-                  "android": {"priority": "high"}
+                  "android": {
+                      "priority": "high",
+                      "notification": {"click_action": "OPEN_RETROGAMES_UPDATE"}
+                  }
               }
           }
           response = requests.post(
