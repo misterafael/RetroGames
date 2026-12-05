@@ -449,7 +449,6 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
 @Composable
 private fun EmulatorManagerScreen(onBack: () -> Unit) {
     val context = LocalContext.current
-    val installedApps = remember { EmulatorManager.findInstalledEmulators(context) }
     val packages = remember {
         mutableStateMapOf<String, String>().apply {
             EmulatorManager.platforms.forEach { put(it.key, EmulatorManager.packageFor(context, it.key)) }
@@ -472,6 +471,9 @@ private fun EmulatorManagerScreen(onBack: () -> Unit) {
                 }
             }
             items(EmulatorManager.platforms, key = { it.key }) { platform ->
+                val installedApps = remember(platform.key) {
+                    EmulatorManager.findInstalledEmulators(context, platform.key)
+                }
                 Card(
                     Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
