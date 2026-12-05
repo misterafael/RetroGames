@@ -260,6 +260,7 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
     val scope = rememberCoroutineScope()
     var importStatus by remember { mutableStateOf("Adicione jogos; todos serão copiados diretamente para a pasta Jogos.") }
     var importing by remember { mutableStateOf(false) }
+    var importingFolder by remember { mutableStateOf(false) }
     var importingSaves by remember { mutableStateOf(false) }
     var saveImportStatus by remember { mutableStateOf("Você pode trazer para cá partidas exportadas pelos emuladores.") }
     val gamePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -269,6 +270,21 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
                 val result = withContext(Dispatchers.IO) { uris.mapNotNull { RetroGamesStorage.importGame(context, it) } }
                 importing = false
                 importStatus = "${result.size} arquivo(s) importado(s) diretamente para Jogos."
+                refreshToken++
+            }
+        }
+    }
+    val gameFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, flags) }
+            importingFolder = true
+            scope.launch {
+                val copied = withContext(Dispatchers.IO) {
+                    RetroGamesStorage.importGamesFromTree(context, uri)
+                }
+                importingFolder = false
+                importStatus = "$copied jogo(s) importado(s) da pasta escolhida. Os originais foram mantidos."
                 refreshToken++
             }
         }
@@ -364,8 +380,19 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
                 }
             }
             item {
-                Button(onClick = { gamePicker.launch(arrayOf("*/*")) }, enabled = !importing, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (importing) "Importando jogos..." else "Adicionar jogos automaticamente")
+                Button(
+                    onClick = { gamePicker.launch(arrayOf("*/*")) },
+                    enabled = !importing && !importingFolder,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (importing) "Importando jogos..." else "Adicionar arquivos de jogos")
+                }
+                OutlinedButton(
+                    onClick = { gameFolderPicker.launch(null) },
+                    enabled = !importing && !importingFolder,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (importingFolder) "Importando pasta..." else "Importar uma pasta inteira de jogos")
                 }
                 Text(importStatus, color = Color(0xFFADB7CB), fontSize = 12.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
