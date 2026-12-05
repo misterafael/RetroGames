@@ -1,8 +1,11 @@
 package com.retrogames
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -29,6 +32,7 @@ import java.io.File
 import java.util.zip.ZipInputStream
 import com.github.junrar.Junrar
 import org.apache.commons.compress.archivers.sevenz.SevenZFile
+import com.google.firebase.messaging.FirebaseMessaging
 
 private data class StorageCategory(val key: String, val title: String, val description: String)
 private val storageCategories = listOf(
@@ -43,6 +47,12 @@ private val storageCategories = listOf(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val updateTopic = if (BuildConfig.DEBUG) "retrogames-test" else "retrogames-public"
+        FirebaseMessaging.getInstance().subscribeToTopic(updateTopic)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 4101)
+        }
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(
                 primary = Color(0xFF72E0B5), secondary = Color(0xFFFFC857),
