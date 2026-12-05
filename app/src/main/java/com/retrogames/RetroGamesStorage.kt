@@ -26,11 +26,40 @@ object RetroGamesStorage {
         "auxiliary_location" to "Arquivos auxiliares"
     )
 
-    fun initialize(context: Context) {
-        folders.keys.forEach { key ->
-            internalDirectory(context, key)
-            storedTreeUri(context, key)
-        }
+    /**
+     * Cria e valida toda a estrutura no destino escolhido. Retorna false se
+     * qualquer pasta não puder ser criada; nunca apaga nem move arquivos existentes.
+     */
+    fun initialize(context: Context): Boolean {
+        return runCatching {
+            val selected = selectedLocation(context)
+            if (selected == INTERNAL) {
+                val root = File(context.filesDir, ROOT_FOLDER)
+                if (!root.exists() && !root.mkdirs()) return false
+                if (!root.isDirectory) return false
+                folders.values.all { name ->
+                    val directory = File(root, name)
+                    (directory.isDirectory || directory.mkdirs()) && directory.isDirectory
+                }
+            } else {
+                if (selected.isBlank()) return false
+                val chosenRoot = DocumentFile.fromTreeUri(context, Uri.parse(selected))
+                    ?: return false
+                if (!chosenRoot.isDirectory) return false
+                val appRoot = if (chosenRoot.name == ROOT_FOLDER) {
+                    chosenRoot
+                } else {
+                    chosenRoot.findFile(ROOT_FOLDER)?.takeIf { it.isDirectory }
+                        ?: chosenRoot.createDirectory(ROOT_FOLDER)
+                        ?: return false
+                }
+                appRoot.isDirectory && folders.values.all { name ->
+                    val directory = appRoot.findFile(name)?.takeIf { it.isDirectory }
+                        ?: appRoot.createDirectory(name)
+                    directory != null && directory.isDirectory
+                }
+            }
+        }.getOrDefault(false)
     }
 
     fun gamesTreeUri(context: Context): Uri? = storedTreeUri(context, "games_location")
