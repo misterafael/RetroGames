@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "83278445974",
+    "project_id": "retrogames-30f92",
+    "storage_bucket": "retrogames-30f92.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:83278445974:android:51894c259ae6d44a56b1b7",
+        "android_client_info": {
+          "package_name": "com.retrogames"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAGMuCzZ3kp7dnJObasFd_IKJyqr8ZXXQM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
