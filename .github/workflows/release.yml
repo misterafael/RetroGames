@@ -136,12 +136,14 @@ jobs:
               --title "$RELEASE_TITLE" \
               --notes "Versão pública do RetroGames $APP_VERSION_NAME."
           fi
-          gh release view "$TAG_NAME" --json url,assets > "$RUNNER_TEMP/release.json"
+          echo "RELEASE_DOWNLOAD_URL=https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG_NAME/app-release.apk" >> "$GITHUB_ENV"
+          echo "RELEASE_PAGE_URL=https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG_NAME" >> "$GITHUB_ENV"
 
       - name: Notify Firebase subscribers
         env:
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
-          RELEASE_METADATA_PATH: ${{ runner.temp }}/release.json
+          RELEASE_DOWNLOAD_URL: ${{ env.RELEASE_DOWNLOAD_URL }}
+          RELEASE_PAGE_URL: ${{ env.RELEASE_PAGE_URL }}
           UPDATE_CHANNEL: ${{ env.UPDATE_CHANNEL }}
           TAG_NAME: ${{ env.TAG_NAME }}
           APP_VERSION_NAME: ${{ env.APP_VERSION_NAME }}
@@ -160,15 +162,6 @@ jobs:
           from google.oauth2 import service_account
 
           service_info = json.loads(os.environ["FIREBASE_SERVICE_ACCOUNT_JSON"])
-          with open(os.environ["RELEASE_METADATA_PATH"], encoding="utf-8") as f:
-              release = json.load(f)
-          apk = next((a for a in release.get("assets", [])
-                      if str(a.get("name", "")).lower().endswith(".apk")
-                      and a.get("browserDownloadUrl")), None)
-          if not apk:
-              print("::error::APK asset was not found in the published release.")
-              sys.exit(1)
-
           channel = os.environ["UPDATE_CHANNEL"]
           topic = "retrogames-test" if channel == "test" else "retrogames-public"
           credentials = service_account.Credentials.from_service_account_info(
@@ -186,8 +179,8 @@ jobs:
                   "data": {
                       "channel": channel,
                       "version": os.environ["TAG_NAME"],
-                      "download_url": apk["browserDownloadUrl"],
-                      "release_url": release.get("url", "")
+                      "download_url": os.environ["RELEASE_DOWNLOAD_URL"],
+                      "release_url": os.environ["RELEASE_PAGE_URL"]
                   },
                   "android": {"priority": "high"}
               }
