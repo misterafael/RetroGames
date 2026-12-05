@@ -47,6 +47,70 @@ object RetroGamesStorage {
     fun internalConfigurationsDirectory(context: Context): File? = internalDirectory(context, "config_location")
     fun internalAuxiliaryFilesDirectory(context: Context): File? = internalDirectory(context, "auxiliary_location")
 
+    /** Importa um arquivo selecionado pelo usuário diretamente para a pasta Jogos, sem criar subpastas. */
+    fun importGame(context: Context, sourceUri: Uri): String? {
+        val destinationName = queryDisplayName(context, sourceUri) ?: return null
+        val selected = selectedLocation(context)
+        return runCatching {
+            if (selected == INTERNAL) {
+                val directory = internalDirectory(context, "games_location") ?: return null
+                val target = uniqueFile(directory, destinationName)
+                context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                    target.outputStream().use { output -> input.copyTo(output) }
+                } ?: return null
+                target.name
+            } else {
+                val tree = storedTreeUri(context, "games_location") ?: return null
+                val folder = DocumentFile.fromTreeUri(context, tree) ?: return null
+                val name = uniqueDocumentName(folder, destinationName)
+                val mime = context.contentResolver.getType(sourceUri) ?: "application/octet-stream"
+                val target = folder.createFile(mime, name) ?: return null
+                val copied = runCatching {
+                    context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                        context.contentResolver.openOutputStream(target.uri)?.use { output -> input.copyTo(output) }
+                    } ?: error("Não foi possível ler o arquivo")
+                }.isSuccess
+                if (copied) name else { target.delete(); null }
+            }
+        }.getOrNull()
+    }
+
+    private fun queryDisplayName(context: Context, uri: Uri): String? {
+        context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val index = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                if (index >= 0) return cursor.getString(index)
+            }
+        }
+        return uri.lastPathSegment?.substringAfterLast('/')
+    }
+
+    private fun uniqueFile(folder: File, originalName: String): File {
+        var candidate = File(folder, originalName)
+        if (!candidate.exists()) return candidate
+        val base = originalName.substringBeforeLast('.', originalName)
+        val extension = originalName.substringAfterLast('.', "")
+        var index = 2
+        do {
+            candidate = File(folder, if (extension.isBlank()) "$base ($index)" else "$base ($index).$extension")
+            index++
+        } while (candidate.exists())
+        return candidate
+    }
+
+    private fun uniqueDocumentName(folder: DocumentFile, originalName: String): String {
+        if (folder.findFile(originalName) == null) return originalName
+        val base = originalName.substringBeforeLast('.', originalName)
+        val extension = originalName.substringAfterLast('.', "")
+        var index = 2
+        var candidate: String
+        do {
+            candidate = if (extension.isBlank()) "$base ($index)" else "$base ($index).$extension"
+            index++
+        } while (folder.findFile(candidate) != null)
+        return candidate
+    }
+
     fun listFiles(context: Context, key: String, maxDepth: Int = 5): List<StoredFile> {
         val result = mutableListOf<StoredFile>()
         internalDirectory(context, key)?.let { dir ->
