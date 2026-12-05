@@ -82,6 +82,44 @@ Java_com_retrogames_SameBoyNative_nativeSetButton(JNIEnv *env, jobject thiz, jin
     }
 }
 
+JNIEXPORT jbyteArray JNICALL
+Java_com_retrogames_SameBoyNative_nativeGetBatterySave(JNIEnv *env, jobject thiz)
+{
+    (void) thiz;
+    if (!gameboy) return NULL;
+    const int size = GB_save_battery_size(gameboy);
+    if (size <= 0) return (*env)->NewByteArray(env, 0);
+
+    uint8_t *buffer = (uint8_t *) malloc((size_t) size);
+    if (!buffer) return NULL;
+    const int result = GB_save_battery_to_buffer(gameboy, buffer, (size_t) size);
+    if (result != 0) {
+        free(buffer);
+        return NULL;
+    }
+
+    jbyteArray output = (*env)->NewByteArray(env, size);
+    if (output) {
+        (*env)->SetByteArrayRegion(env, output, 0, size, (const jbyte *) buffer);
+    }
+    free(buffer);
+    return output;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_retrogames_SameBoyNative_nativeLoadBatterySave(JNIEnv *env, jobject thiz, jbyteArray data)
+{
+    (void) thiz;
+    if (!gameboy || !data) return JNI_FALSE;
+    const jsize length = (*env)->GetArrayLength(env, data);
+    if (length <= 0) return JNI_FALSE;
+    jbyte *bytes = (*env)->GetByteArrayElements(env, data, NULL);
+    if (!bytes) return JNI_FALSE;
+    GB_load_battery_from_buffer(gameboy, (const uint8_t *) bytes, (size_t) length);
+    (*env)->ReleaseByteArrayElements(env, data, bytes, JNI_ABORT);
+    return JNI_TRUE;
+}
+
 JNIEXPORT void JNICALL
 Java_com_retrogames_SameBoyNative_nativeClose(JNIEnv *env, jobject thiz)
 {
