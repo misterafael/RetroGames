@@ -281,7 +281,6 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
                     OutlinedButton(onClick = onOpenStorage, modifier = Modifier.weight(1f)) { Text("Armazenamento") }
                 }
                 OutlinedButton(onClick = onOpenEmulators, modifier = Modifier.fillMaxWidth()) { Text("Gerenciar emuladores") }
-                }
             }
             if (games.isEmpty()) {
                 item {
