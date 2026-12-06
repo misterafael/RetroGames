@@ -221,37 +221,42 @@ object RetroGamesStorage {
         return candidate
     }
 
-    fun listFiles(context: Context, key: String, maxDepth: Int = 5): List<StoredFile> {
+    fun listFiles(context: Context, key: String, maxDepth: Int = 5): List<StoredFile> = runCatching {
         val result = mutableListOf<StoredFile>()
-        internalDirectory(context, key)?.let { dir ->
-            dir.walkTopDown().maxDepth(maxDepth + 1)
-                .filter { file ->
-                    file.isFile && !(key == "saves_location" &&
-                        file.relativeTo(dir).path.startsWith("Backups" + File.separator))
-                }
-                .forEach { file ->
-                    runCatching {
-                        FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
-                    }.getOrNull()?.let {
-                        result += StoredFile(file.name, file.length(), "Memória interna", it)
+        // Um URI SAF revogado ou um provedor USB/SD instável não pode derrubar a tela inicial.
+        runCatching { internalDirectory(context, key) }.getOrNull()?.let { dir ->
+            runCatching {
+                dir.walkTopDown().maxDepth(maxDepth + 1)
+                    .filter { file ->
+                        file.isFile && !(key == "saves_location" &&
+                            file.relativeTo(dir).path.startsWith("Backups" + File.separator))
                     }
-                }
-        }
-        categoryDirectory(context, key)?.let { root ->
-            fun scan(folder: DocumentFile, depth: Int) {
-                if (depth > maxDepth) return
-                folder.listFiles().forEach { file ->
-                    if (file.isDirectory) {
-                        if (key != "saves_location" || file.name != "Backups") scan(file, depth + 1)
-                    } else {
-                        file.name?.let { result += StoredFile(it, file.length(), "Armazenamento escolhido", file.uri) }
+                    .forEach { file ->
+                        runCatching {
+                            FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
+                        }.getOrNull()?.let {
+                            result += StoredFile(file.name, file.length(), "Memória interna", it)
+                        }
                     }
-                }
             }
-            if (root.isDirectory) runCatching { scan(root, 0) }
         }
-        return result.sortedBy { it.name.lowercase() }
-    }
+        runCatching { categoryDirectory(context, key) }.getOrNull()?.let { root ->
+            runCatching {
+                fun scan(folder: DocumentFile, depth: Int) {
+                    if (depth > maxDepth) return
+                    folder.listFiles().forEach { file ->
+                        if (file.isDirectory) {
+                            if (key != "saves_location" || file.name != "Backups") scan(file, depth + 1)
+                        } else {
+                            file.name?.let { result += StoredFile(it, file.length(), "Armazenamento escolhido", file.uri) }
+                        }
+                    }
+                }
+                if (root.isDirectory) scan(root, 0)
+            }
+        }
+        result.sortedBy { it.name.lowercase() }
+    }.getOrDefault(emptyList())
 
     fun createSavesBackup(context: Context): Int {
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
