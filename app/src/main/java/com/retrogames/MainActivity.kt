@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Environment
+import android.provider.Settings
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.os.Bundle
@@ -111,23 +113,51 @@ private fun RetroGamesApp() {
     var selectedLocation by remember {
         mutableStateOf(prefs.getString("games_location", "") ?: "")
     }
-    // Versões anteriores guardavam a memória interna em filesDir, área privada e invisível.
-    // Solicita uma nova escolha SAF para criar as pastas no armazenamento compartilhado.
     LaunchedEffect(Unit) {
         if (selectedLocation == "internal") {
-            val edit = prefs.edit().putBoolean("setup_complete", false)
-            storageCategories.forEach { edit.remove(it.key) }
-            edit.apply()
-            selectedLocation = ""
-            setupComplete = false
-            storageError = "Escolha novamente a memória interna compartilhada ou um dispositivo USB/SD para criar as pastas visíveis."
+            val accessGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
+            if (!accessGranted || !RetroGamesStorage.initialize(context)) {
+                setupComplete = false
+                storageError = if (!accessGranted) {
+                    "Para criar RetroGames na raiz da memória interna, permita Acesso a todos os arquivos nas configurações do Android."
+                } else {
+                    "Não foi possível confirmar todas as pastas na memória interna. Tente autorizar novamente."
+                }
+            }
         }
+    }
+    fun finishInternalSetup(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
+            storageError = "A permissão de acesso aos arquivos não foi concedida. Ative-a para o RetroGames criar as pastas."
+            return false
+        }
+        val previous = prefs.getString("games_location", "").orEmpty()
+        selectedLocation = "internal"
+        val edit = prefs.edit()
+        storageCategories.forEach { edit.putString(it.key, "internal") }
+        edit.apply()
+        if (RetroGamesStorage.initialize(context)) {
+            prefs.edit().putBoolean("setup_complete", true).apply()
+            setupComplete = true
+            editingLocations = false
+            storageError = null
+            return true
+        }
+        val rollback = prefs.edit()
+        storageCategories.forEach { rollback.putString(it.key, previous) }
+        rollback.apply()
+        selectedLocation = previous
+        storageError = "O Android não permitiu criar ou validar todas as pastas na memória interna."
+        return false
+    }
+    val storagePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        finishInternalSetup()
     }
     fun finishStorageSetup(uri: Uri, alreadyGranted: Boolean = false): Boolean {
         val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         val previous = prefs.getString("games_location", "") ?: ""
         val treeDocumentId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull()
-        if (treeDocumentId.isNullOrBlank() || treeDocumentId.endsWith(":")) {
+        if (treeDocumentId.isNullOrBlank()) {
             storageError = "O Android não permite autorizar a raiz inteira deste armazenamento. Escolha uma pasta existente, como Documentos; o RetroGames criará RetroGames e todas as subpastas dentro dela."
             return false
         }
@@ -183,12 +213,18 @@ private fun RetroGamesApp() {
                 onInternal = {
                     storageError = null
                     if (!reuseSavedStorage(isExternal = false)) {
-                        // Android 11+ não permite selecionar a raiz inteira da memória principal.
-                        // A pasta RetroGames será criada automaticamente dentro de Documentos.
-                        val documentsFolder = DocumentsContract.buildDocumentUri(
-                            "com.android.externalstorage.documents", "primary:Documents"
-                        )
-                        folderPicker.launch(documentsFolder)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
+                            val permissionIntent = Intent(
+                                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                Uri.parse("package:${context.packageName}")
+                            )
+                            runCatching { storagePermissionLauncher.launch(permissionIntent) }
+                                .onFailure {
+                                    storagePermissionLauncher.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                                }
+                        } else {
+                            finishInternalSetup()
+                        }
                     }
                 },
                 onExternal = {
@@ -231,7 +267,7 @@ private fun StorageSetupScreen(
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             Text("RETROGAMES", color = Color(0xFF72E0B5), fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
             Text(if (isEditing) "Alterar armazenamento" else "Onde deseja guardar seus arquivos?", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 14.dp))
-            Text("Escolha Documentos na memória interna ou uma pasta existente no cartão/USB pelo seletor do Android. Depois de tocar em 'Usar esta pasta', o RetroGames criará automaticamente RetroGames e, dentro dela, Jogos, Saves, Emuladores, Núcleos, Configurações e Arquivos auxiliares. Não crie nenhuma pasta manualmente.", color = Color(0xFFB8C0D4), fontSize = 14.sp, modifier = Modifier.padding(top = 12.dp, bottom = 22.dp))
+            Text("Na memória interna, autorize o acesso solicitado pelo Android e o RetroGames criará a pasta RetroGames diretamente na raiz. No cartão SD ou USB, selecione o armazenamento no seletor do Android e autorize o acesso. O aplicativo cria automaticamente Jogos, Saves, Emuladores, Núcleos, Configurações e Arquivos auxiliares. Não crie nenhuma pasta manualmente.", color = Color(0xFFB8C0D4), fontSize = 14.sp, modifier = Modifier.padding(top = 12.dp, bottom = 22.dp))
             Button(onClick = onInternal, modifier = Modifier.fillMaxWidth()) { Text("Memória interna compartilhada") }
             OutlinedButton(onClick = onExternal, modifier = Modifier.fillMaxWidth()) { Text("Cartão SD ou USB / pendrive") }
             Text(when { selectedLocation == "internal" -> "Local escolhido: memória interna"; selectedLocation.isNotBlank() -> "Local externo escolhido"; else -> "Escolha onde criar as pastas" }, color = if (ready) Color(0xFF72E0B5) else Color(0xFFFFC857), fontSize = 13.sp, modifier = Modifier.padding(top = 14.dp, bottom = 18.dp))
