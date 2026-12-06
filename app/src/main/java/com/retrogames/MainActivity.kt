@@ -65,6 +65,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        savePendingUpdate(intent)
+    }
+
     private fun savePendingUpdate(source: Intent?) {
         if (source?.action != "OPEN_RETROGAMES_UPDATE") return
         getSharedPreferences("retrogames_updates", MODE_PRIVATE).edit()
@@ -82,6 +88,16 @@ private fun RetroGamesApp() {
     val updatePrefs = remember { context.getSharedPreferences("retrogames_updates", 0) }
     var pendingUpdateVersion by remember { mutableStateOf(updatePrefs.getString("pending_version", null)) }
     var pendingDownloadUrl by remember { mutableStateOf(updatePrefs.getString("pending_download_url", null)) }
+    DisposableEffect(updatePrefs) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { shared, key ->
+            if (key == "pending_version" || key == "pending_download_url") {
+                pendingUpdateVersion = shared?.getString("pending_version", null)
+                pendingDownloadUrl = shared?.getString("pending_download_url", null)
+            }
+        }
+        updatePrefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { updatePrefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
     var setupComplete by remember { mutableStateOf(prefs.getBoolean("setup_complete", false)) }
     var editingLocations by remember { mutableStateOf(false) }
     var showingEmulators by remember { mutableStateOf(false) }
@@ -104,6 +120,11 @@ private fun RetroGamesApp() {
     fun finishStorageSetup(uri: Uri, alreadyGranted: Boolean = false): Boolean {
         val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         val previous = prefs.getString("games_location", "") ?: ""
+        val treeDocumentId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull()
+        if (treeDocumentId.isNullOrBlank() || treeDocumentId.endsWith(":")) {
+            storageError = "O Android não permite autorizar a raiz inteira deste armazenamento. Escolha uma pasta existente, como Documentos; o RetroGames criará RetroGames e todas as subpastas dentro dela."
+            return false
+        }
         val granted = if (alreadyGranted) {
             context.contentResolver.persistedUriPermissions.any { it.uri == uri && it.isWritePermission }
         } else runCatching {
@@ -147,50 +168,66 @@ private fun RetroGamesApp() {
         if (uri != null) finishStorageSetup(uri)
     }
 
-    if (!setupComplete || editingLocations) {
-        StorageSetupScreen(
-            selectedLocation = selectedLocation,
-            isEditing = setupComplete,
-            storageError = storageError,
-            onInternal = {
-                storageError = null
-                if (!reuseSavedStorage(isExternal = false)) {
-                    val primaryStorage = DocumentsContract.buildTreeDocumentUri(
-                        "com.android.externalstorage.documents", "primary:"
-                    )
-                    folderPicker.launch(primaryStorage)
-                }
-            },
-            onExternal = {
-                storageError = null
-                if (!reuseSavedStorage(isExternal = true)) folderPicker.launch(null)
-            },
-            onCancel = { editingLocations = false }
-        )
-    } else if (showingEmulators) {
-        EmulatorManagerScreen(onBack = { showingEmulators = false })
-    } else {
-        RetroGamesHome(onOpenStorage = { editingLocations = true }, onOpenEmulators = { showingEmulators = true })
-    }
+    Box(Modifier.fillMaxSize()) {
+        if (!setupComplete || editingLocations) {
+            StorageSetupScreen(
+                selectedLocation = selectedLocation,
+                isEditing = setupComplete,
+                storageError = storageError,
+                onInternal = {
+                    storageError = null
+                    if (!reuseSavedStorage(isExternal = false)) {
+                        // Android 11+ não permite selecionar a raiz inteira da memória principal.
+                        // A pasta RetroGames será criada automaticamente dentro de Documentos.
+                        val documentsFolder = DocumentsContract.buildTreeDocumentUri(
+                            "com.android.externalstorage.documents", "primary:Documents"
+                        )
+                        folderPicker.launch(documentsFolder)
+                    }
+                },
+                onExternal = {
+                    storageError = null
+                    if (!reuseSavedStorage(isExternal = true)) folderPicker.launch(null)
+                },
+                onCancel = { editingLocations = false }
+            )
+        } else if (showingEmulators) {
+            EmulatorManagerScreen(onBack = { showingEmulators = false })
+        } else {
+            RetroGamesHome(onOpenStorage = { editingLocations = true }, onOpenEmulators = { showingEmulators = true })
+        }
 
-    if (!pendingUpdateVersion.isNullOrBlank()) {
-        AlertDialog(
-            onDismissRequest = { pendingUpdateVersion = null; updatePrefs.edit().clear().apply() },
-            title = { Text("Nova versão disponível") },
-            text = { Text("O RetroGames ${pendingUpdateVersion} já está disponível. Deseja abrir o download agora?") },
-            confirmButton = {
-                TextButton(onClick = {
-                    val url = pendingDownloadUrl
-                    if (!url.isNullOrBlank()) runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                    pendingUpdateVersion = null
-                    pendingDownloadUrl = null
-                    updatePrefs.edit().clear().apply()
-                }) { Text("Baixar atualização") }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingUpdateVersion = null; updatePrefs.edit().clear().apply() }) { Text("Depois") }
+        if (!pendingUpdateVersion.isNullOrBlank()) {
+            Card(
+                modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(12.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF263B38)),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Nova versão disponível", color = Color.White, fontWeight = FontWeight.Bold)
+                        Text("RetroGames ${pendingUpdateVersion}", color = Color(0xFFB8C0D4), fontSize = 12.sp)
+                    }
+                    TextButton(onClick = {
+                        val url = pendingDownloadUrl
+                        if (!url.isNullOrBlank()) runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        }
+                        pendingUpdateVersion = null
+                        pendingDownloadUrl = null
+                        updatePrefs.edit().clear().apply()
+                    }) { Text("Baixar atualização", color = Color(0xFF72E0B5)) }
+                    TextButton(onClick = {
+                        pendingUpdateVersion = null
+                        pendingDownloadUrl = null
+                        updatePrefs.edit().clear().apply()
+                    }) { Text("Depois", color = Color.White) }
+                }
             }
-        )
+        }
     }
 }
 
@@ -208,7 +245,7 @@ private fun StorageSetupScreen(
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             Text("RETROGAMES", color = Color(0xFF72E0B5), fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
             Text(if (isEditing) "Alterar armazenamento" else "Onde deseja guardar seus arquivos?", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 14.dp))
-            Text("Escolha a memória interna compartilhada ou um cartão/USB no seletor do Android. Depois de autorizar o acesso, o RetroGames criará a pasta RetroGames e, dentro dela, Jogos, Saves, Emuladores, Núcleos, Configurações e Arquivos auxiliares. O aplicativo continuará instalado normalmente.", color = Color(0xFFB8C0D4), fontSize = 14.sp, modifier = Modifier.padding(top = 12.dp, bottom = 22.dp))
+            Text("Escolha Documentos na memória interna ou uma pasta existente no cartão/USB pelo seletor do Android. Depois de tocar em 'Usar esta pasta', o RetroGames criará automaticamente RetroGames e, dentro dela, Jogos, Saves, Emuladores, Núcleos, Configurações e Arquivos auxiliares. Não crie nenhuma pasta manualmente.", color = Color(0xFFB8C0D4), fontSize = 14.sp, modifier = Modifier.padding(top = 12.dp, bottom = 22.dp))
             Button(onClick = onInternal, modifier = Modifier.fillMaxWidth()) { Text("Memória interna compartilhada") }
             OutlinedButton(onClick = onExternal, modifier = Modifier.fillMaxWidth()) { Text("Cartão SD ou USB / pendrive") }
             Text(when { selectedLocation == "internal" -> "Local escolhido: memória interna"; selectedLocation.isNotBlank() -> "Local externo escolhido"; else -> "Escolha onde criar as pastas" }, color = if (ready) Color(0xFF72E0B5) else Color(0xFFFFC857), fontSize = 13.sp, modifier = Modifier.padding(top = 14.dp, bottom = 18.dp))
