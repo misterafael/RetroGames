@@ -385,52 +385,24 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
     val context = LocalContext.current
     var refreshToken by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
-    var importStatus by remember { mutableStateOf("Adicione jogos; todos serão copiados diretamente para a pasta Jogos.") }
-    var importing by remember { mutableStateOf(false) }
-    var importingFolder by remember { mutableStateOf(false) }
-    val gamePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) {
-            importing = true
-            scope.launch {
-                val result = withContext(Dispatchers.IO) { uris.mapNotNull { RetroGamesStorage.importGame(context, it) } }
-                importing = false
-                importStatus = "${result.size} arquivo(s) importado(s) diretamente para Jogos."
-                refreshToken++
-            }
-        }
-    }
-    val gameFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) {
-            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            runCatching { context.contentResolver.takePersistableUriPermission(uri, flags) }
-            importingFolder = true
-            scope.launch {
-                val copied = withContext(Dispatchers.IO) {
-                    RetroGamesStorage.importGamesFromTree(context, uri)
-                }
-                importingFolder = false
-                importStatus = "$copied jogo(s) importado(s) da pasta escolhida. Os originais foram mantidos."
-                refreshToken++
-            }
-        }
-    }
     val games = remember(refreshToken) { loadGames(context) }
     val prefsHome = remember { context.getSharedPreferences("retrogames_home", 0) }
     var searchQuery by remember { mutableStateOf("") }
+    var advancedSearch by remember { mutableStateOf(false) }
     var remoteGames by remember { mutableStateOf<List<CatalogGame>>(emptyList()) }
     var catalogLoading by remember { mutableStateOf(false) }
     var downloadingSlug by remember { mutableStateOf<String?>(null) }
     var downloadStatus by remember { mutableStateOf("") }
 
-    LaunchedEffect(searchQuery) {
+    LaunchedEffect(searchQuery, advancedSearch) {
         val query = searchQuery.trim()
         if (query.isBlank()) {
             remoteGames = emptyList()
             catalogLoading = false
         } else {
-            kotlinx.coroutines.delay(350)
+            kotlinx.coroutines.delay(300)
             catalogLoading = true
-            remoteGames = withContext(Dispatchers.IO) { GameCatalog.search(query) }
+            remoteGames = withContext(Dispatchers.IO) { GameCatalog.search(query, advancedSearch) }
             catalogLoading = false
         }
     }
@@ -459,9 +431,13 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
     val favoriteGames = games.filter { gameId(it) in favoriteIds }
     val recentGames = recentIds.mapNotNull { id -> games.firstOrNull { gameId(it) == id } }.take(4)
     val localSearchResults = if (searchQuery.isBlank()) emptyList() else games.filter {
-        it.name.substringBeforeLast(".", it.name).contains(searchQuery.trim(), ignoreCase = true) ||
-            it.system.contains(searchQuery.trim(), ignoreCase = true)
-    }
+        it.name.substringBeforeLast(".", it.name).contains(searchQuery.trim(), ignoreCase = true)
+    }.take(4)
+    val visibleRemoteGames = remoteGames.filterNot { remote ->
+        localSearchResults.any { local ->
+            local.name.substringBeforeLast(".", local.name).equals(remote.title, ignoreCase = true)
+        }
+    }.take((4 - localSearchResults.size).coerceAtLeast(0))
     val groupedGames = if (searchQuery.isBlank()) games.groupBy { it.system }.toList() else emptyList()
 
     Surface(Modifier.fillMaxSize(), color = Color(0xFF10131C)) {
@@ -476,62 +452,57 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
             item {
                 Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp),
                     colors = CardDefaults.cardColors(containerColor = Color(0xFF1B2030))) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("BUSCAR JOGOS", color = Color(0xFF72E0B5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("PESQUISA DE JOGOS", color = Color(0xFF72E0B5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (!advancedSearch) {
+                                Button(onClick = { advancedSearch = false }, modifier = Modifier.weight(1f)) { Text("Simplificada") }
+                            } else {
+                                OutlinedButton(onClick = { advancedSearch = false }, modifier = Modifier.weight(1f)) { Text("Simplificada") }
+                            }
+                            if (advancedSearch) {
+                                Button(onClick = { advancedSearch = true }, modifier = Modifier.weight(1f)) { Text("Avançada") }
+                            } else {
+                                OutlinedButton(onClick = { advancedSearch = true }, modifier = Modifier.weight(1f)) { Text("Avançada") }
+                            }
+                        }
                         OutlinedTextField(
                             value = searchQuery, onValueChange = { searchQuery = it },
                             modifier = Modifier.fillMaxWidth(), singleLine = true,
-                            placeholder = { Text("Nome do jogo ou console") }, label = { Text("Pesquisar na biblioteca") }
+                            placeholder = { Text("Digite somente o nome do jogo") },
+                            label = { Text(if (advancedSearch) "Pesquisa avançada" else "Pesquisa simplificada") }
                         )
                         if (searchQuery.isNotBlank()) {
-                            Text(
-                                when {
-                                    catalogLoading -> "Pesquisando jogos..."
-                                    localSearchResults.isNotEmpty() || remoteGames.isNotEmpty() ->
-                                        "${localSearchResults.size + remoteGames.count { remote -> localSearchResults.none { it.name.substringBeforeLast(".", it.name).equals(remote.title, ignoreCase = true) } }} resultado(s)"
-                                    else -> "Nenhum resultado encontrado nas fontes integradas."
-                                },
-                                color = Color(0xFF72E0B5), fontSize = 12.sp
-                            )
+                            when {
+                                catalogLoading -> Text("Buscando...", color = Color(0xFFADB7CB), fontSize = 12.sp)
+                                localSearchResults.isEmpty() && visibleRemoteGames.isEmpty() ->
+                                    Text("Nenhum jogo encontrado.", color = Color(0xFFADB7CB), fontSize = 12.sp)
+                            }
                             localSearchResults.forEach { game ->
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     Text(game.name.substringBeforeLast(".", game.name), color = Color.White,
                                         modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
                                     Button(onClick = {
                                         recordPlayed(game)
-                                        // Todos os jogos entram no fluxo interno do RetroGames.
-                                        // Plataformas sem núcleo integrado exibem o aviso interno,
-                                        // nunca abrem um seletor de emulador/aplicativo externo.
                                         onLaunchGame(game)
                                     }) { Text("Jogar") }
                                 }
                             }
-                            remoteGames.filterNot { remote ->
-                                localSearchResults.any { local ->
-                                    local.name.substringBeforeLast(".", local.name).equals(remote.title, ignoreCase = true)
-                                }
-                            }.forEach { remote ->
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Text(remote.title, color = Color.White, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                            visibleRemoteGames.forEach { remote ->
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(remote.title, color = Color.White, modifier = Modifier.weight(1f),
+                                        fontWeight = FontWeight.SemiBold)
                                     Button(
                                         enabled = downloadingSlug == null,
                                         onClick = {
                                             downloadingSlug = remote.slug
-                                            downloadStatus = "Baixando..."
                                             scope.launch {
                                                 val result = withContext(Dispatchers.IO) {
                                                     RetroGamesStorage.downloadGame(context, remote.downloadUrl, remote.filename)
                                                 }
                                                 downloadingSlug = null
-                                                downloadStatus = if (result != null) "Jogo salvo em RetroGames/Jogos." else "Não foi possível baixar este arquivo."
+                                                downloadStatus = if (result != null) "Download concluído. O jogo está na pasta Jogos."
+                                                    else "Não foi possível baixar este jogo."
                                                 refreshToken++
                                             }
                                         }
@@ -541,11 +512,10 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
                             if (downloadStatus.isNotBlank()) {
                                 Text(downloadStatus, color = Color(0xFFADB7CB), fontSize = 11.sp)
                             }
-                            if (remoteGames.isEmpty() && !catalogLoading && localSearchResults.isEmpty()) {
-                                Text("A busca consulta a biblioteca instalada e o catálogo remoto atualmente integrado. Outros catálogos serão adicionados nas próximas etapas.", color = Color(0xFFADB7CB), fontSize = 11.sp)
-                            }
                         }
                     }
+                }
+            }
                 }
             }
             item {
@@ -566,8 +536,7 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
                                     }
                                     TextButton(onClick = {
                                         recordPlayed(game)
-                                        if (game.name.substringAfterLast(".", "").lowercase() in setOf("gb", "gbc", "gba")) onLaunchGame(game)
-                                        else EmulatorManager.openGame(context, game.uri, game.name, game.system)
+                                        onLaunchGame(game)
                                     }) { Text("Jogar") }
                                     TextButton(onClick = { toggleFavorite(game) }) { Text("★") }
                                 }
@@ -590,8 +559,7 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
                                 }
                                 TextButton(onClick = {
                                     recordPlayed(game)
-                                    if (game.name.substringAfterLast(".", "").lowercase() in setOf("gb", "gbc", "gba")) onLaunchGame(game)
-                                    else EmulatorManager.openGame(context, game.uri, game.name, game.system)
+                                    onLaunchGame(game)
                                 }) { Text("Jogar") }
                             }
                         }
@@ -599,32 +567,6 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
                 }
             }
             item {
-                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF263A3A))) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text("ARQUIVOS ENCONTRADOS", color = Color(0xFF72E0B5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        Text("${games.size} jogo(s) encontrados", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 5.dp))
-                        Text("Os jogos são agrupados pelo formato do arquivo. A execução depende da integração do emulador correspondente.",
-                            color = Color(0xFFD5E2DF), fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp))
-                    }
-                }
-            }
-            item {
-                Button(
-                    onClick = { gamePicker.launch(arrayOf("*/*")) },
-                    enabled = !importing && !importingFolder,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(if (importing) "Importando jogos..." else "Adicionar arquivos de jogos")
-                }
-                OutlinedButton(
-                    onClick = { gameFolderPicker.launch(null) },
-                    enabled = !importing && !importingFolder,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(if (importingFolder) "Importando pasta..." else "Importar uma pasta inteira de jogos")
-                }
-                Text(importStatus, color = Color(0xFFADB7CB), fontSize = 12.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { refreshToken++ }, modifier = Modifier.weight(1f)) { Text("Atualizar biblioteca") }
                     OutlinedButton(onClick = onOpenStorage, modifier = Modifier.weight(1f)) { Text("Armazenamento") }
