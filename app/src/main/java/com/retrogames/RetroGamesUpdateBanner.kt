@@ -48,6 +48,31 @@ fun RetroGamesUpdateBanner(version: String, downloadUrl: String, onDismiss: () -
     var apkFile by remember { mutableStateOf<File?>(null) }
     var errorText by remember { mutableStateOf<String?>(null) }
 
+    fun enqueueDownload() {
+        if (downloadId != null || !downloadUrl.startsWith("https://")) return
+        runCatching {
+            val target = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "RetroGames-update.apk")
+            target.parentFile?.mkdirs()
+            if (target.exists()) target.delete()
+            val request = DownloadManager.Request(Uri.parse(downloadUrl))
+                .setTitle("Atualização do RetroGames")
+                .setDescription("Baixando a nova versão")
+                .setMimeType("application/vnd.android.package-archive")
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, "RetroGames-update.apk")
+            val id = manager.enqueue(request)
+            prefs.edit().putLong("active_download_id", id).putBoolean("start_download_when_ready", false).apply()
+            progress = 0
+            errorText = null
+            statusText = "Preparando download…"
+            downloadId = id
+        }.onFailure { errorText = "Não foi possível iniciar o download: " + it.message }
+    }
+
+    LaunchedEffect(version, downloadUrl) {
+        if (prefs.getBoolean("start_download_when_ready", false)) enqueueDownload()
+    }
+
     fun openInstaller(file: File) {
         check(file.exists() && file.length() > 0L) { "Arquivo APK não encontrado." }
         val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
@@ -149,25 +174,7 @@ fun RetroGamesUpdateBanner(version: String, downloadUrl: String, onDismiss: () -
             } else if (apkFile == null) {
                 Button(
                     enabled = downloadUrl.startsWith("https://") || downloadUrl.startsWith("http://"),
-                    onClick = {
-                        runCatching {
-                            val target = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "RetroGames-update.apk")
-                            target.parentFile?.mkdirs()
-                            if (target.exists()) target.delete()
-                            val request = DownloadManager.Request(Uri.parse(downloadUrl))
-                                .setTitle("Atualização do RetroGames")
-                                .setDescription("Baixando a nova versão")
-                                .setMimeType("application/vnd.android.package-archive")
-                                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                                .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, "RetroGames-update.apk")
-                            val id = manager.enqueue(request)
-                            prefs.edit().putLong("active_download_id", id).apply()
-                            progress = 0
-                            errorText = null
-                            statusText = "Preparando download…"
-                            downloadId = id
-                        }.onFailure { errorText = "Não foi possível iniciar o download: ${it.message}" }
-                    }
+                    onClick = { enqueueDownload() }
                 ) { Text("Baixar atualização") }
             } else {
                 Text(statusText ?: "Download concluído.", color = Color.White, fontSize = 12.sp)
