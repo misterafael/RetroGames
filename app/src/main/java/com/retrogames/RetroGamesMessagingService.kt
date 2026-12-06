@@ -14,6 +14,12 @@ class RetroGamesMessagingService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         val title = message.notification?.title ?: message.data["title"] ?: "Nova atualização do RetroGames"
         val body = message.notification?.body ?: message.data["body"] ?: "Uma nova versão está disponível."
+        // Guarda os dados para a faixa aparecer dentro do app, mesmo se ele já estiver aberto.
+        getSharedPreferences("retrogames_updates", MODE_PRIVATE).edit()
+            .putString("pending_version", message.data["version"].orEmpty())
+            .putString("pending_download_url", message.data["download_url"].orEmpty())
+            .putString("pending_release_url", message.data["release_url"].orEmpty())
+            .apply()
         val intent = Intent(this, MainActivity::class.java).apply {
             action = "OPEN_RETROGAMES_UPDATE"
             putExtra("update_version", message.data["version"].orEmpty())
