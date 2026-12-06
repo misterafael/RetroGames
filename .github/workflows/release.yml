@@ -42,12 +42,15 @@ jobs:
           test -n "$KEY_ALIAS" || (echo "::error::Missing ANDROID_KEY_ALIAS secret" && exit 1)
           test -n "$KEY_PASSWORD" || (echo "::error::Missing ANDROID_KEY_PASSWORD secret" && exit 1)
 
-      - name: Configure Git protocol compatibility
-        run: git config --global protocol.version 1
-
-      - uses: actions/checkout@v4
-        with:
-          ref: main
+      - name: Checkout source using SHA-256 Git format
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init --object-format=sha256 "$GITHUB_WORKSPACE"
+          cd "$GITHUB_WORKSPACE"
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --depth=1 origin refs/heads/main
+          git checkout -B main FETCH_HEAD
 
       - name: Prepare release version and channel
         env:
