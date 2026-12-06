@@ -516,8 +516,6 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
                     }
                 }
             }
-                }
-            }
             item {
                 Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp),
                     colors = CardDefaults.cardColors(containerColor = Color(0xFF1B2030))) {
