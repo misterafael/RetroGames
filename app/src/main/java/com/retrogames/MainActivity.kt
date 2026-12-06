@@ -1,6 +1,9 @@
 package com.retrogames
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.os.Bundle
@@ -8,6 +11,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import com.google.firebase.messaging.FirebaseMessaging
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -42,8 +47,16 @@ private val storageCategories = listOf(
 )
 
 class MainActivity : ComponentActivity() {
+    private val notificationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val topic = if (BuildConfig.UPDATE_CHANNEL == "test") "retrogames-test" else "retrogames-public"
+        FirebaseMessaging.getInstance().subscribeToTopic(topic)
+        savePendingUpdate(intent)
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(
                 primary = Color(0xFF72E0B5), secondary = Color(0xFFFFC857),
@@ -51,12 +64,24 @@ class MainActivity : ComponentActivity() {
             )) { RetroGamesApp() }
         }
     }
+
+    private fun savePendingUpdate(source: Intent?) {
+        if (source?.action != "OPEN_RETROGAMES_UPDATE") return
+        getSharedPreferences("retrogames_updates", MODE_PRIVATE).edit()
+            .putString("pending_version", source.getStringExtra("update_version").orEmpty())
+            .putString("pending_download_url", source.getStringExtra("update_download_url").orEmpty())
+            .putString("pending_release_url", source.getStringExtra("update_release_url").orEmpty())
+            .apply()
+    }
 }
 
 @Composable
 private fun RetroGamesApp() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("retrogames_storage", 0) }
+    val updatePrefs = remember { context.getSharedPreferences("retrogames_updates", 0) }
+    var pendingUpdateVersion by remember { mutableStateOf(updatePrefs.getString("pending_version", null)) }
+    var pendingDownloadUrl by remember { mutableStateOf(updatePrefs.getString("pending_download_url", null)) }
     var setupComplete by remember { mutableStateOf(prefs.getBoolean("setup_complete", false)) }
     var editingLocations by remember { mutableStateOf(false) }
     var showingEmulators by remember { mutableStateOf(false) }
@@ -128,6 +153,26 @@ private fun RetroGamesApp() {
         EmulatorManagerScreen(onBack = { showingEmulators = false })
     } else {
         RetroGamesHome(onOpenStorage = { editingLocations = true }, onOpenEmulators = { showingEmulators = true })
+    }
+
+    if (!pendingUpdateVersion.isNullOrBlank()) {
+        AlertDialog(
+            onDismissRequest = { pendingUpdateVersion = null; updatePrefs.edit().clear().apply() },
+            title = { Text("Nova versão disponível") },
+            text = { Text("O RetroGames ${pendingUpdateVersion} já está disponível. Deseja abrir o download agora?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    val url = pendingDownloadUrl
+                    if (!url.isNullOrBlank()) runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                    pendingUpdateVersion = null
+                    pendingDownloadUrl = null
+                    updatePrefs.edit().clear().apply()
+                }) { Text("Baixar atualização") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingUpdateVersion = null; updatePrefs.edit().clear().apply() }) { Text("Depois") }
+            }
+        )
     }
 }
 
