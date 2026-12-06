@@ -10,8 +10,8 @@ android {
         applicationId = "com.retrogames"
         minSdk = 23
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = providers.gradleProperty("appVersionCode").orNull?.toIntOrNull() ?: 1
+        versionName = providers.gradleProperty("appVersionName").orNull ?: "0.1.0"
     }
     val releaseStorePath = System.getenv("ANDROID_KEYSTORE_FILE")
     val releaseStorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
@@ -39,7 +39,14 @@ android {
             }
         }
     }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+    val updateChannel = providers.gradleProperty("updateChannel").orNull ?: "public"
+    defaultConfig {
+        buildConfigField("String", "UPDATE_CHANNEL", "\"$updateChannel\"")
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
