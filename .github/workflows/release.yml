@@ -132,12 +132,23 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [[ "$IS_TEST" == "true" ]]; then
-            gh release create "$TAG_NAME" app/build/outputs/apk/release/app-release.apk \
+          APK_PATH="$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' | head -n 1)"
+          if [[ -z "$APK_PATH" ]]; then
+            echo "::error::No release APK was generated."
+            find app/build/outputs -maxdepth 4 -type f -print || true
+            exit 1
+          fi
+          cp "$APK_PATH" app-release.apk
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" app-release.apk --clobber
+            gh release edit "$TAG_NAME" --title "$RELEASE_TITLE" \
+              --notes "Versão $([[ "$IS_TEST" == "true" ]] && echo de teste || echo pública) do RetroGames $APP_VERSION_NAME."
+          elif [[ "$IS_TEST" == "true" ]]; then
+            gh release create "$TAG_NAME" app-release.apk \
               --prerelease --title "$RELEASE_TITLE" \
               --notes "Versão de teste do RetroGames $APP_VERSION_NAME."
           else
-            gh release create "$TAG_NAME" app/build/outputs/apk/release/app-release.apk \
+            gh release create "$TAG_NAME" app-release.apk \
               --title "$RELEASE_TITLE" \
               --notes "Versão pública do RetroGames $APP_VERSION_NAME."
           fi
