@@ -185,7 +185,7 @@ private fun RetroGamesApp() {
                     if (!reuseSavedStorage(isExternal = false)) {
                         // Android 11+ não permite selecionar a raiz inteira da memória principal.
                         // A pasta RetroGames será criada automaticamente dentro de Documentos.
-                        val documentsFolder = DocumentsContract.buildTreeDocumentUri(
+                        val documentsFolder = DocumentsContract.buildDocumentUri(
                             "com.android.externalstorage.documents", "primary:Documents"
                         )
                         folderPicker.launch(documentsFolder)
