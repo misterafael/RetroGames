@@ -46,12 +46,9 @@ object RetroGamesStorage {
             }
             check(hasWritePermission) { "A autorização de gravação do armazenamento não foi concedida." }
             folders.keys.forEach { key ->
-                val directory = storedTreeUri(context, key)
+                val directory = categoryDirectory(context, key)
                     ?: error("Não foi possível criar a pasta ${folders[key]} no armazenamento escolhido.")
-                check(DocumentFile.fromTreeUri(context, treeUri)?.isDirectory == true) {
-                    "O armazenamento escolhido não está disponível."
-                }
-                check(DocumentFile.fromTreeUri(context, directory)?.isDirectory == true) {
+                check(directory.isDirectory) {
                     "A pasta ${folders[key]} não pôde ser confirmada."
                 }
             }
