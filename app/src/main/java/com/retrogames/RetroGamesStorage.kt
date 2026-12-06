@@ -3,6 +3,7 @@ package com.retrogames
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import android.os.Environment
 import androidx.core.content.FileProvider
 import androidx.documentfile.provider.DocumentFile
 import java.io.File
@@ -310,7 +311,7 @@ object RetroGamesStorage {
     private fun internalDirectory(context: Context, key: String): File? {
         if (selectedLocation(context) != INTERNAL) return null
         val folder = folders[key] ?: return null
-        return File(File(context.filesDir, ROOT_FOLDER), folder).apply { mkdirs() }
+        return File(File(Environment.getExternalStorageDirectory(), ROOT_FOLDER), folder).apply { mkdirs() }
     }
 
     /**
