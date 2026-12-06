@@ -1,33 +1,43 @@
-name: Publish signed Android release
+name: Publish signed Android releases
 
 on:
+  workflow_run:
+    workflows: ["Android Build"]
+    types: [completed]
   workflow_dispatch:
     inputs:
       tag_name:
-        description: "Identificador único da versão, por exemplo v7"
+        description: "Identificador da versão, por exemplo v200"
         required: true
-        default: "v7"
+        default: "v200"
         type: string
       version_name:
-        description: "Versão exibida no aplicativo, por exemplo 0.1.6"
+        description: "Versão exibida no aplicativo, por exemplo 0.1.200"
         required: true
-        default: "0.1.6"
+        default: "0.1.200"
         type: string
       test_release:
-        description: "Marque para publicar somente no canal de teste"
+        description: "Marque para publicar no canal de teste; desmarque somente após aprovar para publicar no canal público"
         required: true
         default: true
         type: boolean
-  push:
-    tags:
-      - "v[0-9]*"
 
 permissions:
   contents: write
+  actions: read
+
+concurrency:
+  group: retrogames-release
+  cancel-in-progress: false
 
 jobs:
   release:
-    name: Build and publish signed APK
+    if: >-
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'main') ||
+      github.event_name == 'workflow_dispatch'
+    name: Build test and public APKs
     runs-on: ubuntu-latest
     steps:
       - name: Check signing secrets
@@ -42,51 +52,50 @@ jobs:
           test -n "$KEY_ALIAS" || (echo "::error::Missing ANDROID_KEY_ALIAS secret" && exit 1)
           test -n "$KEY_PASSWORD" || (echo "::error::Missing ANDROID_KEY_PASSWORD secret" && exit 1)
 
-      - name: Checkout source using SHA-256 Git format
+      - name: Checkout exact source revision
         env:
           GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           git init --object-format=sha256 "$GITHUB_WORKSPACE"
           cd "$GITHUB_WORKSPACE"
           git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          git fetch --depth=1 origin refs/heads/main
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_run" ]]; then
+            git fetch --depth=1 origin "$SOURCE_SHA"
+          else
+            git fetch --depth=1 origin refs/heads/main
+          fi
           git checkout -B main FETCH_HEAD
 
-      - name: Prepare release version and channel
+      - name: Prepare version and channel
         env:
           INPUT_TAG_NAME: ${{ inputs.tag_name }}
           INPUT_VERSION_NAME: ${{ inputs.version_name }}
           INPUT_TEST_RELEASE: ${{ inputs.test_release }}
+          SOURCE_RUN_NUMBER: ${{ github.event.workflow_run.run_number }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_run" ]]; then
+            TAG_NAME="v${SOURCE_RUN_NUMBER}"
+            VERSION_NAME="0.1.${SOURCE_RUN_NUMBER}"
+            IS_TEST="true"
+          else
             TAG_NAME="$INPUT_TAG_NAME"
             VERSION_NAME="$INPUT_VERSION_NAME"
             IS_TEST="$INPUT_TEST_RELEASE"
-          else
-            TAG_NAME="$GITHUB_REF_NAME"
-            VERSION_NAME="${TAG_NAME#v}"
-            IS_TEST="false"
           fi
           VERSION_CODE="${TAG_NAME#v}"
           if [[ ! "$VERSION_CODE" =~ ^[0-9]+$ ]]; then
-            echo "::error::The release tag must look like v7, v8, and so on."
+            echo "::error::The release tag must look like v200, v201, and so on."
             exit 1
           fi
           if [[ -z "$VERSION_NAME" ]]; then
             echo "::error::Version name is required."
             exit 1
           fi
-          if [[ "$IS_TEST" == "true" ]]; then
-            UPDATE_CHANNEL="test"
-          else
-            UPDATE_CHANNEL="public"
-          fi
           {
             echo "TAG_NAME=$TAG_NAME"
             echo "APP_VERSION_CODE=$VERSION_CODE"
             echo "APP_VERSION_NAME=$VERSION_NAME"
-            echo "UPDATE_CHANNEL=$UPDATE_CHANNEL"
-            echo "IS_TEST=$IS_TEST"
             echo "RELEASE_TITLE=RetroGames $VERSION_NAME"
           } >> "$GITHUB_ENV"
 
@@ -120,48 +129,79 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/signing/retrogames-release.jks"
           test -s "$RUNNER_TEMP/signing/retrogames-release.jks"
 
-      - name: Build signed release APK
+      - name: Build signed test APK
         env:
           ANDROID_KEYSTORE_FILE: ${{ runner.temp }}/signing/retrogames-release.jks
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: gradle assembleRelease -PupdateChannel="$UPDATE_CHANNEL"
+        run: |
+          gradle assembleRelease -PupdateChannel=test -PappVersionCode="$APP_VERSION_CODE" -PappVersionName="$APP_VERSION_NAME"
+          APK_PATH="$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' | head -n 1)"
+          test -n "$APK_PATH"
+          cp "$APK_PATH" retrogames-test.apk
 
-      - name: Publish APK to GitHub Release
+      - name: Build signed public APK
+        env:
+          ANDROID_KEYSTORE_FILE: ${{ runner.temp }}/signing/retrogames-release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          gradle assembleRelease -PupdateChannel=public -PappVersionCode="$APP_VERSION_CODE" -PappVersionName="$APP_VERSION_NAME"
+          APK_PATH="$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' | head -n 1)"
+          test -n "$APK_PATH"
+          cp "$APK_PATH" retrogames-public.apk
+
+      - name: Preserve public APK for approval
+        uses: actions/upload-artifact@v4
+        with:
+          name: RetroGames-public-pending-${{ env.TAG_NAME }}
+          path: retrogames-public.apk
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Publish approved channel APK
+        if: github.event_name == 'workflow_run' || inputs.test_release == true || inputs.test_release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          APK_PATH="$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' | head -n 1)"
-          if [[ -z "$APK_PATH" ]]; then
-            echo "::error::No release APK was generated."
-            find app/build/outputs -maxdepth 4 -type f -print || true
-            exit 1
-          fi
-          cp "$APK_PATH" app-release.apk
+          cp retrogames-test.apk app-release.apk
           if gh release view "$TAG_NAME" >/dev/null 2>&1; then
             gh release upload "$TAG_NAME" app-release.apk --clobber
-            gh release edit "$TAG_NAME" --title "$RELEASE_TITLE" \
-              --notes "Versão $([[ "$IS_TEST" == "true" ]] && echo de teste || echo pública) do RetroGames $APP_VERSION_NAME."
-          elif [[ "$IS_TEST" == "true" ]]; then
-            gh release create "$TAG_NAME" app-release.apk \
-              --prerelease --title "$RELEASE_TITLE" \
-              --notes "Versão de teste do RetroGames $APP_VERSION_NAME."
           else
-            gh release create "$TAG_NAME" app-release.apk \
-              --title "$RELEASE_TITLE" \
-              --notes "Versão pública do RetroGames $APP_VERSION_NAME."
+            gh release create "$TAG_NAME" app-release.apk --prerelease --title "$RELEASE_TITLE" \
+              --notes "Versão de teste do RetroGames $APP_VERSION_NAME."
           fi
           echo "RELEASE_DOWNLOAD_URL=https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG_NAME/app-release.apk" >> "$GITHUB_ENV"
           echo "RELEASE_PAGE_URL=https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG_NAME" >> "$GITHUB_ENV"
+          echo "UPDATE_CHANNEL=test" >> "$GITHUB_ENV"
+
+      - name: Publish public APK after approval
+        if: github.event_name == 'workflow_dispatch' && (inputs.test_release == false || inputs.test_release == 'false')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp retrogames-public.apk app-release.apk
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" app-release.apk --clobber
+            gh release edit "$TAG_NAME" --prerelease=false --title "$RELEASE_TITLE" \
+              --notes "Versão pública aprovada do RetroGames $APP_VERSION_NAME."
+          else
+            gh release create "$TAG_NAME" app-release.apk --title "$RELEASE_TITLE" \
+              --notes "Versão pública aprovada do RetroGames $APP_VERSION_NAME."
+          fi
+          echo "RELEASE_DOWNLOAD_URL=https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG_NAME/app-release.apk" >> "$GITHUB_ENV"
+          echo "RELEASE_PAGE_URL=https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG_NAME" >> "$GITHUB_ENV"
+          echo "UPDATE_CHANNEL=public" >> "$GITHUB_ENV"
 
       - name: Notify Firebase subscribers
         env:
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
         run: |
           if [[ -z "$FIREBASE_SERVICE_ACCOUNT_JSON" ]]; then
-            echo "::warning::APK published, but notification was skipped. Add FIREBASE_SERVICE_ACCOUNT_JSON to repository Actions secrets."
-            exit 0
+            echo "::error::Missing FIREBASE_SERVICE_ACCOUNT_JSON; release notification cannot be sent."
+            exit 1
           fi
           python -m pip install --disable-pip-version-check google-auth requests
           python - <<'PY'
