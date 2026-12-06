@@ -138,10 +138,22 @@ private fun RetroGamesApp() {
         )
     } else if (selectedGameForPlayer != null) {
         val game = selectedGameForPlayer!!
-        if (game.name.substringAfterLast(".", "").lowercase() == "gba") {
-            GbaPlayerScreen(gameUri = game.uri, gameName = game.name, onBack = { selectedGameForPlayer = null })
-        } else {
-            SameBoyPlayerScreen(gameUri = game.uri, gameName = game.name, onBack = { selectedGameForPlayer = null })
+        when (game.name.substringAfterLast(".", "").lowercase()) {
+            "gba" -> GbaPlayerScreen(
+                gameUri = game.uri,
+                gameName = game.name,
+                onBack = { selectedGameForPlayer = null }
+            )
+            "gb", "gbc" -> SameBoyPlayerScreen(
+                gameUri = game.uri,
+                gameName = game.name,
+                onBack = { selectedGameForPlayer = null }
+            )
+            else -> UnsupportedInternalCoreScreen(
+                gameName = game.name,
+                systemName = game.system,
+                onBack = { selectedGameForPlayer = null }
+            )
         }
     } else if (showingEmulators) {
         EmulatorManagerScreen(onBack = { showingEmulators = false })
@@ -171,6 +183,30 @@ private fun StorageSetupScreen(
             Text("Ao escolher o local e autorizar o acesso, as pastas serão criadas automaticamente.", color = Color(0xFFB8C0D4), fontSize = 12.sp)
             if (storageError.isNotBlank()) Text(storageError, color = Color(0xFFFF8A80), fontSize = 13.sp)
             if (isEditing) TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text("Cancelar") }
+        }
+    }
+}
+
+@Composable
+private fun UnsupportedInternalCoreScreen(
+    gameName: String,
+    systemName: String,
+    onBack: () -> Unit
+) {
+    Surface(Modifier.fillMaxSize(), color = Color(0xFF10131C)) {
+        Column(
+            Modifier.fillMaxSize().padding(24.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text("RETROGAMES", color = Color(0xFF72E0B5), fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+            Text("Núcleo ainda não disponível", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 18.dp))
+            Text(gameName, color = Color(0xFF72E0B5), fontSize = 15.sp, modifier = Modifier.padding(top = 12.dp))
+            Text(
+                "O jogo foi identificado como $systemName, mas esse sistema ainda não possui um núcleo interno integrado. O RetroGames não abrirá outro aplicativo nem pedirá que você escolha um emulador.",
+                color = Color(0xFFB8C0D4), fontSize = 14.sp, modifier = Modifier.padding(top = 12.dp, bottom = 24.dp)
+            )
+            Button(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text("Voltar aos jogos") }
         }
     }
 }
