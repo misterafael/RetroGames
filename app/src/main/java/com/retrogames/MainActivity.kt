@@ -204,35 +204,15 @@ private fun RetroGamesApp() {
         }
 
         if (!pendingUpdateVersion.isNullOrBlank()) {
-            Card(
-                modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(12.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF263B38)),
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Nova versão disponível", color = Color.White, fontWeight = FontWeight.Bold)
-                        Text("RetroGames ${pendingUpdateVersion}", color = Color(0xFFB8C0D4), fontSize = 12.sp)
-                    }
-                    TextButton(onClick = {
-                        val url = pendingDownloadUrl
-                        if (!url.isNullOrBlank()) runCatching {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                        }
-                        pendingUpdateVersion = null
-                        pendingDownloadUrl = null
-                        updatePrefs.edit().clear().apply()
-                    }) { Text("Baixar atualização", color = Color(0xFF72E0B5)) }
-                    TextButton(onClick = {
-                        pendingUpdateVersion = null
-                        pendingDownloadUrl = null
-                        updatePrefs.edit().clear().apply()
-                    }) { Text("Depois", color = Color.White) }
+            RetroGamesUpdateBanner(
+                version = pendingUpdateVersion.orEmpty(),
+                downloadUrl = pendingDownloadUrl.orEmpty(),
+                onDismiss = {
+                    pendingUpdateVersion = null
+                    pendingDownloadUrl = null
+                    updatePrefs.edit().remove("pending_version").remove("pending_download_url").remove("pending_release_url").apply()
                 }
-            }
+            )
         }
     }
 }
