@@ -307,28 +307,29 @@ object RetroGamesStorage {
         return File(File(context.filesDir, ROOT_FOLDER), folder).apply { mkdirs() }
     }
 
+    /**
+     * Reutiliza uma pasta existente ou cria uma nova. Confere o resultado consultando
+     * novamente o provedor SAF, pois alguns dispositivos retornam null na criação.
+     */
+    private fun ensureDirectory(parent: DocumentFile, name: String): DocumentFile? {
+        val existing = parent.findFile(name)
+        if (existing != null) return existing.takeIf { it.isDirectory }
+        val created = parent.createDirectory(name)
+        val verified = created ?: parent.findFile(name)
+        return verified?.takeIf { it.isDirectory }
+    }
+
     private fun categoryDirectory(context: Context, key: String): DocumentFile? {
         val selected = selectedLocation(context)
         if (selected.isBlank() || selected == INTERNAL) return null
         val folder = folders[key] ?: return null
         val chosenRoot = DocumentFile.fromTreeUri(context, Uri.parse(selected)) ?: return null
-        if (!chosenRoot.isDirectory) return null
-        val appRoot = chosenRoot.findFile(ROOT_FOLDER)?.takeIf { it.isDirectory }
-            ?: chosenRoot.createDirectory(ROOT_FOLDER)
-        return appRoot?.findFile(folder)?.takeIf { it.isDirectory }
-            ?: appRoot?.createDirectory(folder)
+        if (!chosenRoot.isDirectory || !chosenRoot.canWrite()) return null
+        val appRoot = ensureDirectory(chosenRoot, ROOT_FOLDER) ?: return null
+        return ensureDirectory(appRoot, folder)
     }
 
     private fun storedTreeUri(context: Context, key: String): Uri? {
-        val selected = selectedLocation(context)
-        if (selected.isBlank() || selected == INTERNAL) return null
-        val folder = folders[key] ?: return null
-        val chosenRoot = DocumentFile.fromTreeUri(context, Uri.parse(selected)) ?: return null
-        if (!chosenRoot.isDirectory) return null
-        val appRoot = chosenRoot.findFile(ROOT_FOLDER)?.takeIf { it.isDirectory }
-            ?: chosenRoot.createDirectory(ROOT_FOLDER)
-        val category = appRoot?.findFile(folder)?.takeIf { it.isDirectory }
-            ?: appRoot?.createDirectory(folder)
-        return category?.uri
+        return categoryDirectory(context, key)?.uri
     }
 }
