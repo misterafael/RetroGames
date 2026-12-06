@@ -2,6 +2,7 @@ package com.retrogames
 
 import android.content.Intent
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -63,6 +64,18 @@ private fun RetroGamesApp() {
     var selectedLocation by remember {
         mutableStateOf(prefs.getString("games_location", "") ?: "")
     }
+    // Versões anteriores guardavam a memória interna em filesDir, área privada e invisível.
+    // Solicita uma nova escolha SAF para criar as pastas no armazenamento compartilhado.
+    LaunchedEffect(Unit) {
+        if (selectedLocation == "internal") {
+            val edit = prefs.edit().putBoolean("setup_complete", false)
+            storageCategories.forEach { edit.remove(it.key) }
+            edit.apply()
+            selectedLocation = ""
+            setupComplete = false
+            storageError = "Escolha novamente a memória interna compartilhada ou um dispositivo USB/SD para criar as pastas visíveis."
+        }
+    }
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
         if (uri != null) {
             val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
@@ -102,23 +115,11 @@ private fun RetroGamesApp() {
             isEditing = setupComplete,
             storageError = storageError,
             onInternal = {
-                val previous = prefs.getString("games_location", "") ?: ""
-                selectedLocation = "internal"
-                val edit = prefs.edit()
-                storageCategories.forEach { edit.putString(it.key, selectedLocation) }
-                edit.apply()
-                if (RetroGamesStorage.initialize(context)) {
-                    prefs.edit().putBoolean("setup_complete", true).apply()
-                    setupComplete = true
-                    editingLocations = false
-                    storageError = null
-                } else {
-                    val rollback = prefs.edit()
-                    storageCategories.forEach { rollback.putString(it.key, previous) }
-                    rollback.apply()
-                    selectedLocation = previous
-                    storageError = "Não foi possível criar a estrutura de pastas na memória interna. Tente novamente."
-                }
+                storageError = null
+                val primaryStorage = DocumentsContract.buildTreeDocumentUri(
+                    "com.android.externalstorage.documents", "primary:"
+                )
+                folderPicker.launch(primaryStorage)
             },
             onExternal = { storageError = null; folderPicker.launch(null) },
             onCancel = { editingLocations = false }
@@ -144,11 +145,11 @@ private fun StorageSetupScreen(
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             Text("RETROGAMES", color = Color(0xFF72E0B5), fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
             Text(if (isEditing) "Alterar armazenamento" else "Onde deseja guardar seus arquivos?", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 14.dp))
-            Text("Escolha um único dispositivo. O RetroGames criará nele a pasta RetroGames e, dentro dela, as pastas Jogos, Saves, Emuladores, Núcleos, Configurações e Arquivos auxiliares. O aplicativo continuará instalado na memória interna.", color = Color(0xFFB8C0D4), fontSize = 14.sp, modifier = Modifier.padding(top = 12.dp, bottom = 22.dp))
-            Button(onClick = onInternal, modifier = Modifier.fillMaxWidth()) { Text("Memória interna do aparelho") }
+            Text("Escolha a memória interna compartilhada ou um cartão/USB no seletor do Android. Depois de autorizar o acesso, o RetroGames criará a pasta RetroGames e, dentro dela, Jogos, Saves, Emuladores, Núcleos, Configurações e Arquivos auxiliares. O aplicativo continuará instalado normalmente.", color = Color(0xFFB8C0D4), fontSize = 14.sp, modifier = Modifier.padding(top = 12.dp, bottom = 22.dp))
+            Button(onClick = onInternal, modifier = Modifier.fillMaxWidth()) { Text("Memória interna compartilhada") }
             OutlinedButton(onClick = onExternal, modifier = Modifier.fillMaxWidth()) { Text("Cartão SD ou USB / pendrive") }
             Text(when { selectedLocation == "internal" -> "Local escolhido: memória interna"; selectedLocation.isNotBlank() -> "Local externo escolhido"; else -> "Escolha onde criar as pastas" }, color = if (ready) Color(0xFF72E0B5) else Color(0xFFFFC857), fontSize = 13.sp, modifier = Modifier.padding(top = 14.dp, bottom = 18.dp))
-            Text("Ao escolher o local e autorizar o acesso, as pastas serão criadas automaticamente.", color = Color(0xFFB8C0D4), fontSize = 12.sp)
+            Text("As pastas serão criadas no local escolhido após a autorização do Android. Elas ficarão visíveis no gerenciador de arquivos.", color = Color(0xFFB8C0D4), fontSize = 12.sp)
             if (!storageError.isNullOrBlank()) {
                 Text(storageError, color = Color(0xFFFF8A80), fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
             }
