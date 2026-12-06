@@ -26,12 +26,38 @@ object RetroGamesStorage {
         "auxiliary_location" to "Arquivos auxiliares"
     )
 
-    fun initialize(context: Context) {
-        folders.keys.forEach { key ->
-            internalDirectory(context, key)
-            storedTreeUri(context, key)
+    /**
+     * Cria e valida toda a estrutura antes de considerar o armazenamento configurado.
+     * Retorna false se qualquer pasta não puder ser criada ou acessada.
+     */
+    fun initialize(context: Context): Boolean = runCatching {
+        if (selectedLocation(context) == INTERNAL) {
+            folders.keys.forEach { key ->
+                val directory = internalDirectory(context, key)
+                    ?: error("Não foi possível criar a pasta ${folders[key]}.")
+                check(directory.isDirectory) { "A pasta ${folders[key]} não foi criada." }
+            }
+        } else {
+            val selected = selectedLocation(context)
+            check(selected.isNotBlank()) { "Nenhum armazenamento foi selecionado." }
+            val treeUri = Uri.parse(selected)
+            val hasWritePermission = context.contentResolver.persistedUriPermissions.any {
+                it.uri == treeUri && it.isWritePermission
+            }
+            check(hasWritePermission) { "A autorização de gravação do armazenamento não foi concedida." }
+            folders.keys.forEach { key ->
+                val directory = storedTreeUri(context, key)
+                    ?: error("Não foi possível criar a pasta ${folders[key]} no armazenamento escolhido.")
+                check(DocumentFile.fromTreeUri(context, treeUri)?.isDirectory == true) {
+                    "O armazenamento escolhido não está disponível."
+                }
+                check(DocumentFile.fromTreeUri(context, directory)?.isDirectory == true) {
+                    "A pasta ${folders[key]} não pôde ser confirmada."
+                }
+            }
         }
-    }
+        true
+    }.getOrDefault(false)
 
     fun gamesTreeUri(context: Context): Uri? = storedTreeUri(context, "games_location")
     fun savesTreeUri(context: Context): Uri? = storedTreeUri(context, "saves_location")
