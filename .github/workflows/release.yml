@@ -26,9 +26,6 @@ permissions:
   contents: write
   actions: read
 
-concurrency:
-  group: retrogames-release
-  cancel-in-progress: false
 
 jobs:
   release:
