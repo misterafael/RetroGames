@@ -17,6 +17,7 @@ data class StoredFile(val name: String, val sizeBytes: Long, val source: String,
 object RetroGamesStorage {
     private const val PREFS = "retrogames_storage"
     private const val INTERNAL = "internal"
+    private const val VOLUME_PREFIX = "volume:"
     private const val ROOT_FOLDER = "RetroGames"
 
     private val folders = linkedMapOf(
@@ -33,7 +34,7 @@ object RetroGamesStorage {
      * Retorna false se qualquer pasta não puder ser criada ou acessada.
      */
     fun initialize(context: Context): Boolean = runCatching {
-        if (selectedLocation(context) == INTERNAL) {
+        if (isDirectStorage(selectedLocation(context))) {
             folders.keys.forEach { key ->
                 val directory = internalDirectory(context, key)
                     ?: error("Não foi possível criar a pasta ${folders[key]}.")
@@ -79,7 +80,7 @@ object RetroGamesStorage {
         val allowed = setOf("sav", "srm", "state", "state1", "state2", "mcr", "mcd", "eep", "fla", "nv")
         if (extension !in allowed) return null
         return runCatching {
-            if (selectedLocation(context) == INTERNAL) {
+            if (isDirectStorage(selectedLocation(context))) {
                 val directory = internalDirectory(context, "saves_location") ?: return null
                 val target = uniqueFile(directory, name)
                 context.contentResolver.openInputStream(sourceUri)?.use { input ->
@@ -105,7 +106,7 @@ object RetroGamesStorage {
         val destinationName = queryDisplayName(context, sourceUri) ?: return null
         val selected = selectedLocation(context)
         return runCatching {
-            if (selected == INTERNAL) {
+            if (isDirectStorage(selected)) {
                 val directory = internalDirectory(context, "games_location") ?: return null
                 val target = uniqueFile(directory, destinationName)
                 context.contentResolver.openInputStream(sourceUri)?.use { input ->
@@ -133,7 +134,7 @@ object RetroGamesStorage {
         if (!sourceRoot.isDirectory) return 0
 
         val selected = selectedLocation(context)
-        val externalRoot = if (selected.isNotBlank() && selected != INTERNAL) {
+        val externalRoot = if (selected.isNotBlank() && !isDirectStorage(selected)) {
             DocumentFile.fromTreeUri(context, Uri.parse(selected))
         } else null
         val appRoot = externalRoot?.findFile(ROOT_FOLDER)?.takeIf { it.isDirectory }
@@ -161,7 +162,7 @@ object RetroGamesStorage {
         sourceFiles.forEach { source ->
             val name = source.name ?: return@forEach
             runCatching {
-                if (selected == INTERNAL) {
+                if (isDirectStorage(selected)) {
                     val destination = internalDirectory(context, "games_location") ?: return@forEach
                     val target = uniqueFile(destination, name)
                     val success = runCatching {
@@ -308,10 +309,18 @@ object RetroGamesStorage {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString("games_location", "").orEmpty()
 
+    private fun isDirectStorage(location: String): Boolean =
+        location == INTERNAL || location.startsWith(VOLUME_PREFIX)
+
     private fun internalDirectory(context: Context, key: String): File? {
-        if (selectedLocation(context) != INTERNAL) return null
+        val selected = selectedLocation(context)
+        val storageRoot = when {
+            selected == INTERNAL -> Environment.getExternalStorageDirectory()
+            selected.startsWith(VOLUME_PREFIX) -> File(selected.removePrefix(VOLUME_PREFIX))
+            else -> return null
+        }
         val folder = folders[key] ?: return null
-        return File(File(Environment.getExternalStorageDirectory(), ROOT_FOLDER), folder).apply { mkdirs() }
+        return File(File(storageRoot, ROOT_FOLDER), folder).apply { mkdirs() }
     }
 
     /**
@@ -370,7 +379,7 @@ object RetroGamesStorage {
 
     private fun categoryDirectory(context: Context, key: String): DocumentFile? {
         val selected = selectedLocation(context)
-        if (selected.isBlank() || selected == INTERNAL) return null
+        if (selected.isBlank() || isDirectStorage(selected)) return null
         val folder = folders[key] ?: return null
         val chosenRoot = DocumentFile.fromTreeUri(context, Uri.parse(selected)) ?: return null
         if (!chosenRoot.isDirectory) return null
