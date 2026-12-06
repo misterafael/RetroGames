@@ -27,7 +27,15 @@ class RetroGamesMessagingService : FirebaseMessagingService() {
             putExtra("update_release_url", message.data["release_url"].orEmpty())
             addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        val pendingIntent = PendingIntent.getActivity(this, 7102, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val openPendingIntent = PendingIntent.getActivity(this, 7102, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val downloadIntent = Intent(this, MainActivity::class.java).apply {
+            action = "START_RETROGAMES_DOWNLOAD"
+            putExtra("update_version", message.data["version"].orEmpty())
+            putExtra("update_download_url", message.data["download_url"].orEmpty())
+            putExtra("update_release_url", message.data["release_url"].orEmpty())
+            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val downloadPendingIntent = PendingIntent.getActivity(this, 7103, downloadIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val manager = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Atualizações do RetroGames", NotificationManager.IMPORTANCE_HIGH).apply { description = "Avisos de novas versões do RetroGames" })
@@ -36,7 +44,8 @@ class RetroGamesMessagingService : FirebaseMessagingService() {
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setContentTitle(title).setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setPriority(NotificationCompat.PRIORITY_HIGH).setAutoCancel(true).setContentIntent(pendingIntent).build()
+            .setPriority(NotificationCompat.PRIORITY_HIGH).setAutoCancel(true).setContentIntent(openPendingIntent)
+            .addAction(android.R.drawable.stat_sys_download, "Baixar", downloadPendingIntent).build()
         runCatching { NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, notification) }
     }
     companion object { private const val CHANNEL_ID = "retrogames_updates"; private const val NOTIFICATION_ID = 7102 }
