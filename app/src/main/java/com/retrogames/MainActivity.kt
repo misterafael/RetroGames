@@ -605,8 +605,7 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
                                     }
                                     OutlinedButton(onClick = {
                                         recordPlayed(game)
-                                        if (game.name.substringAfterLast(".", "").lowercase() in setOf("gb", "gbc")) onLaunchGame(game)
-                                        else EmulatorManager.openGame(context, game.uri, game.name, game.system)
+                                        onLaunchGame(game)
                                     }) { Text("Jogar") }
                                 }
                             }
