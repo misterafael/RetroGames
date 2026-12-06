@@ -314,8 +314,8 @@ object RetroGamesStorage {
     private fun ensureDirectory(parent: DocumentFile, name: String): DocumentFile? {
         val existing = parent.findFile(name)
         if (existing != null) return existing.takeIf { it.isDirectory }
-        val created = parent.createDirectory(name)
-        val verified = created ?: parent.findFile(name)
+        val created = runCatching { parent.createDirectory(name) }.getOrNull()
+        val verified = created?.takeIf { it.isDirectory } ?: runCatching { parent.findFile(name) }.getOrNull()
         return verified?.takeIf { it.isDirectory }
     }
 
@@ -324,7 +324,7 @@ object RetroGamesStorage {
         if (selected.isBlank() || selected == INTERNAL) return null
         val folder = folders[key] ?: return null
         val chosenRoot = DocumentFile.fromTreeUri(context, Uri.parse(selected)) ?: return null
-        if (!chosenRoot.isDirectory || !chosenRoot.canWrite()) return null
+        if (!chosenRoot.isDirectory) return null
         val appRoot = ensureDirectory(chosenRoot, ROOT_FOLDER) ?: return null
         return ensureDirectory(appRoot, folder)
     }
