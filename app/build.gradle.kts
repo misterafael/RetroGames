@@ -9,7 +9,7 @@ android {
     compileSdk = 35
     defaultConfig {
         applicationId = "com.retrogames"
-        minSdk = 23
+        minSdk = 24
         targetSdk = 35
         versionCode = providers.gradleProperty("appVersionCode").orNull?.toIntOrNull() ?: 1
         versionName = providers.gradleProperty("appVersionName").orNull ?: "0.1.0"
