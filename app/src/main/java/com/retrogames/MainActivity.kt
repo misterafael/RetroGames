@@ -75,7 +75,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun savePendingUpdate(source: Intent?) {
-        if (source?.action != "OPEN_RETROGAMES_UPDATE") return
+        val action = source?.action ?: return
+        if (action != "OPEN_RETROGAMES_UPDATE" && action != "START_RETROGAMES_DOWNLOAD") return
         // A notificação criada pelo próprio app usa chaves update_*; a notificação
         // automática do FCM entrega as chaves originais do campo data.
         val version = source.getStringExtra("update_version") ?: source.getStringExtra("version")
@@ -86,6 +87,7 @@ class MainActivity : ComponentActivity() {
             .putString("pending_version", version)
             .putString("pending_download_url", downloadUrl)
             .putString("pending_release_url", releaseUrl.orEmpty())
+            .putBoolean("start_download_when_ready", action == "START_RETROGAMES_DOWNLOAD")
             .apply()
     }
 }
