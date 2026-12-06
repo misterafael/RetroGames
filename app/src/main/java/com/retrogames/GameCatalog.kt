@@ -25,10 +25,17 @@ object GameCatalog {
         ).any { license.contains(it) }
     }
 
-    fun search(query: String): List<CatalogGame> {
-        if (query.isBlank()) return emptyList()
-        val encoded = Uri.encode(query.trim())
-        val connection = (URL("https://hh3.gbdev.io/api/search?title=$encoded&page=0&page_elements=10")
+    /**
+     * Pesquisa apenas no catálogo integrado de homebrew com licença permissiva.
+     * A pesquisa avançada amplia a página consultada, mas a interface sempre
+     * recebe no máximo quatro resultados, sem abrir navegador ou sites externos.
+     */
+    fun search(query: String, advanced: Boolean = false): List<CatalogGame> {
+        val normalizedQuery = query.trim()
+        if (normalizedQuery.isBlank()) return emptyList()
+        val encoded = Uri.encode(normalizedQuery)
+        val pageElements = if (advanced) 40 else 10
+        val connection = (URL("https://hh3.gbdev.io/api/search?title=$encoded&page=0&page_elements=$pageElements")
             .openConnection() as HttpURLConnection).apply {
             connectTimeout = 10000
             readTimeout = 15000
@@ -64,7 +71,14 @@ object GameCatalog {
                         )
                     )
                 }
-            }.distinctBy { it.slug }.take(10)
+            }
+                .distinctBy { it.slug }
+                .sortedWith(
+                    compareBy<CatalogGame> { !it.title.equals(normalizedQuery, ignoreCase = true) }
+                        .thenBy { !it.title.startsWith(normalizedQuery, ignoreCase = true) }
+                        .thenBy { it.title.lowercase() }
+                )
+                .take(4)
         } catch (_: Exception) {
             emptyList()
         } finally {
