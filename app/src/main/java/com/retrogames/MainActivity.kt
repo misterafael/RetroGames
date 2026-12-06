@@ -73,10 +73,16 @@ class MainActivity : ComponentActivity() {
 
     private fun savePendingUpdate(source: Intent?) {
         if (source?.action != "OPEN_RETROGAMES_UPDATE") return
+        // A notificação criada pelo próprio app usa chaves update_*; a notificação
+        // automática do FCM entrega as chaves originais do campo data.
+        val version = source.getStringExtra("update_version") ?: source.getStringExtra("version")
+        val downloadUrl = source.getStringExtra("update_download_url") ?: source.getStringExtra("download_url")
+        val releaseUrl = source.getStringExtra("update_release_url") ?: source.getStringExtra("release_url")
+        if (version.isNullOrBlank() || downloadUrl.isNullOrBlank()) return
         getSharedPreferences("retrogames_updates", MODE_PRIVATE).edit()
-            .putString("pending_version", source.getStringExtra("update_version").orEmpty())
-            .putString("pending_download_url", source.getStringExtra("update_download_url").orEmpty())
-            .putString("pending_release_url", source.getStringExtra("update_release_url").orEmpty())
+            .putString("pending_version", version)
+            .putString("pending_download_url", downloadUrl)
+            .putString("pending_release_url", releaseUrl.orEmpty())
             .apply()
     }
 }
