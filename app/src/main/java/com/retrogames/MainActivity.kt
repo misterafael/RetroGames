@@ -171,10 +171,13 @@ private fun RetroGamesApp() {
             }.getOrDefault(emptyList())
         } else emptyList()
         externalVolumeOptions = volumes
-        when (volumes.size) {
-            0 -> storageError = "Nenhum cartão SD ou dispositivo USB montado foi encontrado. Conecte o dispositivo e tente novamente."
-            1 -> finishVolumeSetup(volumes.first().second)
-            else -> showingExternalVolumes = true
+        // Um toque no botão externo deve concluir a seleção sem abrir uma segunda tela.
+        // Se houver mais de um volume removível, usa o primeiro volume montado informado pelo Android.
+        val preferredVolume = volumes.firstOrNull()
+        if (preferredVolume == null) {
+            storageError = "Nenhum cartão SD ou dispositivo USB montado foi encontrado. Conecte o dispositivo e tente novamente."
+        } else {
+            finishVolumeSetup(preferredVolume.second)
         }
     }
     val storagePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -229,7 +232,13 @@ private fun RetroGamesApp() {
 
     fun reuseSavedStorage(isExternal: Boolean): Boolean {
         val saved = prefs.getString("games_location", "").orEmpty()
-        if (saved.isBlank() || saved == "internal") return false
+        if (saved.isBlank()) return false
+        if (saved == "internal") {
+            return if (!isExternal) finishInternalSetup() else false
+        }
+        if (saved.startsWith("volume:")) {
+            return if (isExternal) finishDirectStorage(saved) else false
+        }
         val uri = runCatching { Uri.parse(saved) }.getOrNull() ?: return false
         val documentId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull() ?: return false
         val isPrimary = documentId.startsWith("primary:")
