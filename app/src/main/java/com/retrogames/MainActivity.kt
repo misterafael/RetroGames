@@ -503,8 +503,10 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
                                         modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
                                     Button(onClick = {
                                         recordPlayed(game)
-                                        if (game.name.substringAfterLast(".", "").lowercase() in setOf("gb", "gbc", "gba")) onLaunchGame(game)
-                                        else EmulatorManager.openGame(context, game.uri, game.name, game.system)
+                                        // Todos os jogos entram no fluxo interno do RetroGames.
+                                        // Plataformas sem núcleo integrado exibem o aviso interno,
+                                        // nunca abrem um seletor de emulador/aplicativo externo.
+                                        onLaunchGame(game)
                                     }) { Text("Jogar") }
                                 }
                             }
