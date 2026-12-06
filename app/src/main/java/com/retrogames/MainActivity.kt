@@ -349,35 +349,6 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
     val context = LocalContext.current
     var refreshToken by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
-    var importStatus by remember { mutableStateOf("Adicione jogos; todos serão copiados diretamente para a pasta Jogos.") }
-    var importing by remember { mutableStateOf(false) }
-    var importingFolder by remember { mutableStateOf(false) }
-    val gamePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) {
-            importing = true
-            scope.launch {
-                val result = withContext(Dispatchers.IO) { uris.mapNotNull { RetroGamesStorage.importGame(context, it) } }
-                importing = false
-                importStatus = "${result.size} arquivo(s) importado(s) diretamente para Jogos."
-                refreshToken++
-            }
-        }
-    }
-    val gameFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) {
-            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            runCatching { context.contentResolver.takePersistableUriPermission(uri, flags) }
-            importingFolder = true
-            scope.launch {
-                val copied = withContext(Dispatchers.IO) {
-                    RetroGamesStorage.importGamesFromTree(context, uri)
-                }
-                importingFolder = false
-                importStatus = "$copied jogo(s) importado(s) da pasta escolhida. Os originais foram mantidos."
-                refreshToken++
-            }
-        }
-    }
     val games = remember(refreshToken) { loadGames(context) }
     val prefsHome = remember { context.getSharedPreferences("retrogames_home", 0) }
     var searchQuery by remember { mutableStateOf("") }
@@ -423,8 +394,7 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
     val favoriteGames = games.filter { gameId(it) in favoriteIds }
     val recentGames = recentIds.mapNotNull { id -> games.firstOrNull { gameId(it) == id } }.take(4)
     val localSearchResults = if (searchQuery.isBlank()) emptyList() else games.filter {
-        it.name.substringBeforeLast(".", it.name).contains(searchQuery.trim(), ignoreCase = true) ||
-            it.system.contains(searchQuery.trim(), ignoreCase = true)
+        it.name.substringBeforeLast(".", it.name).contains(searchQuery.trim(), ignoreCase = true)
     }
     val groupedGames = if (searchQuery.isBlank()) games.groupBy { it.system }.toList() else emptyList()
 
@@ -445,7 +415,7 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
                         OutlinedTextField(
                             value = searchQuery, onValueChange = { searchQuery = it },
                             modifier = Modifier.fillMaxWidth(), singleLine = true,
-                            placeholder = { Text("Nome do jogo ou console") }, label = { Text("Pesquisar na biblioteca") }
+                            placeholder = { Text("Digite o nome do jogo") }, label = { Text("Pesquisar jogos") }
                         )
                         if (searchQuery.isNotBlank()) {
                             Text(
@@ -457,7 +427,7 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
                                 },
                                 color = Color(0xFF72E0B5), fontSize = 12.sp
                             )
-                            localSearchResults.forEach { game ->
+                            localSearchResults.take(4).forEach { game ->
                                 Row(
                                     Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -476,7 +446,7 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
                                 localSearchResults.any { local ->
                                     local.name.substringBeforeLast(".", local.name).equals(remote.title, ignoreCase = true)
                                 }
-                            }.forEach { remote ->
+                            }.take((4 - localSearchResults.size).coerceAtLeast(0)).forEach { remote ->
                                 Row(
                                     Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -561,32 +531,6 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
                 }
             }
             item {
-                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF263A3A))) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text("ARQUIVOS ENCONTRADOS", color = Color(0xFF72E0B5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        Text("${games.size} jogo(s) encontrados", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 5.dp))
-                        Text("Os jogos são agrupados pelo formato do arquivo. A execução depende da integração do emulador correspondente.",
-                            color = Color(0xFFD5E2DF), fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp))
-                    }
-                }
-            }
-            item {
-                Button(
-                    onClick = { gamePicker.launch(arrayOf("*/*")) },
-                    enabled = !importing && !importingFolder,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(if (importing) "Importando jogos..." else "Adicionar arquivos de jogos")
-                }
-                OutlinedButton(
-                    onClick = { gameFolderPicker.launch(null) },
-                    enabled = !importing && !importingFolder,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(if (importingFolder) "Importando pasta..." else "Importar uma pasta inteira de jogos")
-                }
-                Text(importStatus, color = Color(0xFFADB7CB), fontSize = 12.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { refreshToken++ }, modifier = Modifier.weight(1f)) { Text("Atualizar biblioteca") }
                     OutlinedButton(onClick = onOpenStorage, modifier = Modifier.weight(1f)) { Text("Armazenamento") }
