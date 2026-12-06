@@ -101,37 +101,50 @@ private fun RetroGamesApp() {
             storageError = "Escolha novamente a memória interna compartilhada ou um dispositivo USB/SD para criar as pastas visíveis."
         }
     }
-    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
-        if (uri != null) {
-            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            val previous = prefs.getString("games_location", "") ?: ""
-            val granted = runCatching {
-                context.contentResolver.takePersistableUriPermission(uri, flags)
-                context.contentResolver.persistedUriPermissions.any {
-                    it.uri == uri && it.isWritePermission
-                }
-            }.getOrDefault(false)
-            if (!granted) {
-                storageError = "O Android não concedeu permissão de gravação. Escolha o cartão/USB novamente e confirme o acesso."
-            } else {
-                selectedLocation = uri.toString()
-                val edit = prefs.edit()
-                storageCategories.forEach { edit.putString(it.key, selectedLocation) }
-                edit.apply()
-                if (RetroGamesStorage.initialize(context)) {
-                    prefs.edit().putBoolean("setup_complete", true).apply()
-                    setupComplete = true
-                    editingLocations = false
-                    storageError = null
-                } else {
-                    val rollback = prefs.edit()
-                    storageCategories.forEach { rollback.putString(it.key, previous) }
-                    rollback.apply()
-                    selectedLocation = previous
-                    storageError = "Não foi possível criar todas as pastas no local escolhido. Verifique se o cartão/USB permite gravação e tente novamente."
-                }
-            }
+    fun finishStorageSetup(uri: Uri, alreadyGranted: Boolean = false): Boolean {
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        val previous = prefs.getString("games_location", "") ?: ""
+        val granted = if (alreadyGranted) {
+            context.contentResolver.persistedUriPermissions.any { it.uri == uri && it.isWritePermission }
+        } else runCatching {
+            context.contentResolver.takePersistableUriPermission(uri, flags)
+            context.contentResolver.persistedUriPermissions.any { it.uri == uri && it.isWritePermission }
+        }.getOrDefault(false)
+        if (!granted) {
+            storageError = "O Android precisa autorizar a gravação na raiz do armazenamento. Confirme em 'Usar esta pasta'; não crie nenhuma pasta manualmente."
+            return false
         }
+        selectedLocation = uri.toString()
+        val edit = prefs.edit()
+        storageCategories.forEach { edit.putString(it.key, selectedLocation) }
+        edit.apply()
+        if (RetroGamesStorage.initialize(context)) {
+            prefs.edit().putBoolean("setup_complete", true).apply()
+            setupComplete = true
+            editingLocations = false
+            storageError = null
+            return true
+        }
+        val rollback = prefs.edit()
+        storageCategories.forEach { rollback.putString(it.key, previous) }
+        rollback.apply()
+        selectedLocation = previous
+        storageError = "Não foi possível criar as pastas automaticamente neste dispositivo. Verifique se a raiz permite gravação e tente novamente."
+        return false
+    }
+
+    fun reuseSavedStorage(isExternal: Boolean): Boolean {
+        val saved = prefs.getString("games_location", "").orEmpty()
+        if (saved.isBlank() || saved == "internal") return false
+        val uri = runCatching { Uri.parse(saved) }.getOrNull() ?: return false
+        val documentId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull() ?: return false
+        val isPrimary = documentId.startsWith("primary:")
+        if (isPrimary == isExternal) return false
+        return finishStorageSetup(uri, alreadyGranted = true)
+    }
+
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
+        if (uri != null) finishStorageSetup(uri)
     }
 
     if (!setupComplete || editingLocations) {
@@ -141,12 +154,17 @@ private fun RetroGamesApp() {
             storageError = storageError,
             onInternal = {
                 storageError = null
-                val primaryStorage = DocumentsContract.buildTreeDocumentUri(
-                    "com.android.externalstorage.documents", "primary:"
-                )
-                folderPicker.launch(primaryStorage)
+                if (!reuseSavedStorage(isExternal = false)) {
+                    val primaryStorage = DocumentsContract.buildTreeDocumentUri(
+                        "com.android.externalstorage.documents", "primary:"
+                    )
+                    folderPicker.launch(primaryStorage)
+                }
             },
-            onExternal = { storageError = null; folderPicker.launch(null) },
+            onExternal = {
+                storageError = null
+                if (!reuseSavedStorage(isExternal = true)) folderPicker.launch(null)
+            },
             onCancel = { editingLocations = false }
         )
     } else if (showingEmulators) {
