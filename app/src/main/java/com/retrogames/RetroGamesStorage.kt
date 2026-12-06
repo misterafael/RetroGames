@@ -316,12 +316,54 @@ object RetroGamesStorage {
      * Reutiliza uma pasta existente ou cria uma nova. Confere o resultado consultando
      * novamente o provedor SAF, pois alguns dispositivos retornam null na criação.
      */
-    private fun ensureDirectory(parent: DocumentFile, name: String): DocumentFile? {
-        val existing = parent.findFile(name)
-        if (existing != null) return existing.takeIf { it.isDirectory }
+    /**
+     * Cria diretórios SAF e confirma a criação consultando novamente o provedor.
+     * Alguns provedores USB/SD retornam um DocumentFile incompleto após createDirectory;
+     * por isso também consultamos os filhos diretamente pelo DocumentsContract.
+     */
+    private fun ensureDirectory(context: Context, parent: DocumentFile, name: String): DocumentFile? {
+        fun findVerified(): DocumentFile? = runCatching {
+            val parentId = DocumentsContract.getDocumentId(parent.uri)
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(parent.uri, parentId)
+            context.contentResolver.query(
+                childrenUri,
+                arrayOf(
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    DocumentsContract.Document.COLUMN_MIME_TYPE
+                ),
+                null, null, null
+            )?.use { cursor ->
+                val idCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val nameCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                val mimeCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(nameCol) == name &&
+                        cursor.getString(mimeCol) == DocumentsContract.Document.MIME_TYPE_DIR) {
+                        val childTree = DocumentsContract.buildTreeDocumentUri(parent.uri.authority!!, cursor.getString(idCol))
+                        return@runCatching DocumentFile.fromTreeUri(context, childTree)?.takeIf { it.isDirectory }
+                    }
+                }
+                null
+            }
+        }.getOrNull()
+
+        val existing = runCatching { parent.findFile(name) }.getOrNull()
+        if (existing?.isDirectory == true) return existing
+
         val created = runCatching { parent.createDirectory(name) }.getOrNull()
-        val verified = created?.takeIf { it.isDirectory } ?: runCatching { parent.findFile(name) }.getOrNull()
-        return verified?.takeIf { it.isDirectory }
+        if (created?.isDirectory == true) return created
+
+        // Fallback direto para provedores que não implementam corretamente DocumentFile.createDirectory.
+        runCatching {
+            DocumentsContract.createDocument(
+                context.contentResolver,
+                parent.uri,
+                DocumentsContract.Document.MIME_TYPE_DIR,
+                name
+            )
+        }
+        return findVerified() ?: runCatching { parent.findFile(name) }.getOrNull()?.takeIf { it.isDirectory }
     }
 
     private fun categoryDirectory(context: Context, key: String): DocumentFile? {
@@ -330,8 +372,8 @@ object RetroGamesStorage {
         val folder = folders[key] ?: return null
         val chosenRoot = DocumentFile.fromTreeUri(context, Uri.parse(selected)) ?: return null
         if (!chosenRoot.isDirectory) return null
-        val appRoot = ensureDirectory(chosenRoot, ROOT_FOLDER) ?: return null
-        return ensureDirectory(appRoot, folder)
+        val appRoot = ensureDirectory(context, chosenRoot, ROOT_FOLDER) ?: return null
+        return ensureDirectory(context, appRoot, folder)
     }
 
     private fun storedTreeUri(context: Context, key: String): Uri? {
