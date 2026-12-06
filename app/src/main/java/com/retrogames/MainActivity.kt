@@ -52,7 +52,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val topic = if (BuildConfig.UPDATE_CHANNEL == "test") "retrogames-test" else "retrogames-public"
-        FirebaseMessaging.getInstance().subscribeToTopic(topic)
+        // A falha temporária do Firebase não pode impedir a abertura da biblioteca.\n        runCatching { FirebaseMessaging.getInstance().subscribeToTopic(topic) }
         savePendingUpdate(intent)
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
