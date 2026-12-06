@@ -156,7 +156,7 @@ jobs:
       - name: Preserve public APK for approval
         uses: actions/upload-artifact@v4
         with:
-          name: RetroGames-public-pending-${{ env.TAG_NAME }}
+          name: RetroGames-public-pending-${{ github.run_number }}
           path: retrogames-public.apk
           if-no-files-found: error
           retention-days: 90
