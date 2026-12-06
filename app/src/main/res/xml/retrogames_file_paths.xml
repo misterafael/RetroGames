@@ -2,4 +2,5 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <files-path name="retrogames_files" path="RetroGames/" />
     <files-path name="legacy_game_files" path="games/" />
+    <external-files-path name="retrogames_downloads" path="Download/" />
 </paths>
