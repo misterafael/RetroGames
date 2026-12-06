@@ -43,6 +43,8 @@ jobs:
           test -n "$KEY_PASSWORD" || (echo "::error::Missing ANDROID_KEY_PASSWORD secret" && exit 1)
 
       - uses: actions/checkout@v4
+        with:
+          ref: main
 
       - name: Prepare release version and channel
         env:
