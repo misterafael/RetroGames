@@ -11,16 +11,11 @@ class CoreCatalogDiscoveryTest {
 
     @Test
     fun rejectedFetchNeverProducesCatalog() {
-        var parserInputObserved = false
         val discovery = CoreCatalogDiscovery(
             fetchCatalog = { CoreCatalogFetchResult.Rejected("assinatura inválida") },
             deviceAbis = setOf("arm64-v8a")
         )
-
-        val result = discovery.discover(endpoint)
-        assertTrue(result is CoreCatalogDiscoveryResult.Rejected)
-        assertFalse(result is CoreCatalogDiscoveryResult.Available)
-        assertFalse(parserInputObserved)
+        assertTrue(discovery.discover(endpoint) is CoreCatalogDiscoveryResult.Rejected)
     }
 
     @Test
@@ -32,7 +27,6 @@ class CoreCatalogDiscoveryTest {
             },
             deviceAbis = setOf("arm64-v8a")
         )
-
         val result = discovery.discover(endpoint)
         assertTrue(result is CoreCatalogDiscoveryResult.Available)
         val catalog = (result as CoreCatalogDiscoveryResult.Available).catalog
@@ -43,9 +37,7 @@ class CoreCatalogDiscoveryTest {
     @Test
     fun invalidVerifiedPayloadIsRejected() {
         val discovery = CoreCatalogDiscovery(
-            fetchCatalog = {
-                CoreCatalogFetchResult.Verified("invalid".toByteArray(), 9L, Long.MAX_VALUE)
-            },
+            fetchCatalog = { CoreCatalogFetchResult.Verified("invalid".toByteArray(), 9L, Long.MAX_VALUE) },
             deviceAbis = setOf("arm64-v8a")
         )
         assertTrue(discovery.discover(endpoint) is CoreCatalogDiscoveryResult.Rejected)
