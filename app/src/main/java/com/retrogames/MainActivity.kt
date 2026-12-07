@@ -109,15 +109,45 @@ private fun RetroGamesApp() {
         when (game.name.substringAfterLast(".", "").lowercase()) {
             "gba" -> GbaPlayerScreen(gameUri = game.uri, gameName = game.name, onBack = { selectedGameForPlayer = null })
             "gb", "gbc" -> SameBoyPlayerScreen(gameUri = game.uri, gameName = game.name, onBack = { selectedGameForPlayer = null })
-            else -> {
-                LaunchedEffect(game.uri) {
-                    EmulatorManager.openGame(context, game.uri, game.name, game.system)
-                    selectedGameForPlayer = null
-                }
-            }
+            else -> UnsupportedInternalEngineScreen(
+                gameName = game.name,
+                detectedSystem = game.system,
+                onBack = { selectedGameForPlayer = null }
+            )
         }
     } else {
         RetroGamesHome(onLaunchGame = { selectedGameForPlayer = it })
+    }
+}
+
+@Composable
+private fun UnsupportedInternalEngineScreen(
+    gameName: String,
+    detectedSystem: String,
+    onBack: () -> Unit
+) {
+    Surface(Modifier.fillMaxSize(), color = Color(0xFF10131C)) {
+        Column(
+            Modifier.fillMaxSize().padding(24.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text("RETROGAMES", color = Color(0xFF72E0B5), fontSize = 13.sp,
+                fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+            Text("Núcleo interno ainda não disponível", color = Color.White,
+                fontSize = 21.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 18.dp))
+            Text(gameName, color = Color(0xFFB8C0D4), modifier = Modifier.padding(top = 12.dp))
+            Text("Sistema identificado: $detectedSystem", color = Color(0xFFB8C0D4),
+                modifier = Modifier.padding(top = 8.dp))
+            Text(
+                "Este console ainda não possui emulador integrado ao RetroGames. O jogo não será enviado para outro aplicativo. Seus arquivos e saves permanecem intactos.",
+                color = Color(0xFFB8C0D4), modifier = Modifier.padding(top = 14.dp)
+            )
+            Button(onClick = onBack, modifier = Modifier.fillMaxWidth().padding(top = 22.dp)) {
+                Text("Voltar")
+            }
+        }
     }
 }
 
@@ -341,11 +371,9 @@ private fun RetroGamesHome(onLaunchGame: (GameEntry) -> Unit) {
     }
 
     fun play(game: GameEntry) {
-        if (game.name.substringAfterLast(".", "").lowercase() in setOf("gb", "gbc", "gba")) {
-            onLaunchGame(game)
-        } else {
-            EmulatorManager.openGame(context, game.uri, game.name, game.system)
-        }
+        // Todo jogo passa pelo fluxo interno. Sistemas sem núcleo integrado
+        // exibem um aviso no próprio app; nunca abrimos outro emulador.
+        onLaunchGame(game)
     }
 
     val localResults = if (searchQuery.isBlank()) emptyList() else games.filter {
