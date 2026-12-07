@@ -45,3 +45,12 @@ Não gerar nem inventar uma chave de produção neste projeto. A verificação E
 - Baixar por HTTPS com política explícita de redirects e hosts permitidos.
 - Persistir em staging e promover atomicamente somente após todas as verificações.
 - Manter a versão anterior até a nova estar íntegra; nunca tocar nos saves.
+
+
+## Coordenador de descoberta
+
+`CoreCatalogDiscovery` conecta o cliente HTTP ao parser. O uso de produção deve fornecer `CoreCatalogHttpClient::fetch` como função de busca e as ABIs retornadas pelo Android. O coordenador só entrega `Available` quando o cliente retorna `Verified` e o parser aceita integralmente o payload; respostas rejeitadas, exceções, ABI ausente ou JSON inválido resultam em `Rejected`. Ele não inicia downloads, não grava pacotes e não carrega bibliotecas.
+
+Os testes cobrem a interrupção após rejeição do transporte/assinatura, parsing somente do resultado marcado como verificado, payload inválido, ausência de ABI e exceções. O coordenador é uma camada de domínio testável; ainda não está ligado a um agendador ou à interface do aplicativo.
+
+A ativação de downloads continua bloqueada até provisionar a chave pública real e definir o host oficial. Depois disso, a próxima etapa será ligar a descoberta a um fluxo em segundo plano e implementar download com staging, checksum e promoção atômica.
