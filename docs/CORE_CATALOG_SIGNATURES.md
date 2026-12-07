@@ -2,15 +2,20 @@
 
 ## Estado atual: bloqueado por segurança
 
-O aplicativo agora possui um verificador Ed25519 em modo fail-closed. Como ainda não foi fornecida uma chave pública oficial e verificada do publicador, a lista de chaves confiáveis está vazia e **nenhum catálogo é aceito**. Isso é intencional: não usar SHA-256 isoladamente como prova de autoria.
+O aplicativo possui um verificador Ed25519 em modo fail-closed. Como ainda não foi fornecida uma chave pública oficial e verificada do publicador, a lista de chaves confiáveis está vazia e **nenhum catálogo é aceito**. Isso é intencional: SHA-256 isoladamente não prova autoria.
 
-## Formato esperado
+## Envelope validado
 
-- O catálogo é entregue como bytes de payload e uma assinatura Ed25519 destacada em Base64.
-- A assinatura cobre os bytes exatos do payload, sem parse/re-serialização ou normalização posterior.
-- O envelope deve identificar `keyId`, versão do catálogo, validade/expiração e payload.
-- O payload assinado deve incluir todos os campos de cada pacote: ID, versão, plataformas, ABI, licença, URL, SHA-256 e tamanho.
-- O cliente deve rejeitar chaves desconhecidas, assinatura inválida, catálogo expirado e URLs fora dos hosts HTTPS autorizados.
+Antes de interpretar o payload, o cliente valida:
+- versão do catálogo maior que zero;
+- prazo de validade posterior ao horário atual;
+- payload não vazio;
+- assinatura Ed25519 dos bytes exatos do payload;
+- identificador de chave presente na lista de chaves confiáveis.
+
+Não parsear e serializar novamente o JSON antes da verificação: a assinatura deve ser calculada sobre os bytes originais, sem alterações.
+
+O payload assinado deve incluir todos os campos de cada pacote: ID, versão, plataformas, ABI, licença, URL, SHA-256 e tamanho. A etapa de download ainda deverá validar redirects, hosts HTTPS permitidos, tamanho e checksum.
 
 ## Ativação de um publicador
 
