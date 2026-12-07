@@ -54,3 +54,12 @@ Não gerar nem inventar uma chave de produção neste projeto. A verificação E
 Os testes cobrem a interrupção após rejeição do transporte/assinatura, parsing somente do resultado marcado como verificado, payload inválido, ausência de ABI e exceções. O coordenador é uma camada de domínio testável; ainda não está ligado a um agendador ou à interface do aplicativo.
 
 A ativação de downloads continua bloqueada até provisionar a chave pública real e definir o host oficial. Depois disso, a próxima etapa será ligar a descoberta a um fluxo em segundo plano e implementar download com staging, checksum e promoção atômica.
+
+
+## Verificação periódica em segundo plano
+
+O app agora possui uma base de execução com WorkManager. Quando configurados o endpoint HTTPS oficial, a allowlist de hosts e o identificador de uma chave Ed25519 realmente pinada, `CoreCatalogBackgroundSync` agenda uma verificação periódica única a cada 24 horas, somente em rede não tarifada (Wi-Fi ou conexão equivalente) e quando a bateria não está baixa. O worker usa o cliente HTTP autenticador e o parser estrito; registra apenas a versão do catálogo validado. Ele não baixa, extrai, grava nem carrega núcleos.
+
+A configuração de produção permanece vazia por segurança. Portanto, nesta versão, a chamada de inicialização não agenda tráfego nem executa verificações remotas. O worker também verifica a configuração antes de qualquer acesso à rede. O teste garante que a rotina permanece desativada enquanto o endpoint e a chave confiável não forem provisionados.
+
+Esta etapa prepara a execução em segundo plano, mas ainda não habilita atualização automática dos núcleos. O próximo passo, após definir a origem oficial e a chave pública, será implementar o downloader com limites, SHA-256, staging, promoção atômica e integração com o armazenamento `Emuladores`, sem alterar `Jogos` ou `Saves`.
