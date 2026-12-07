@@ -72,5 +72,6 @@ dependencies {
     // Android-compatible Ed25519 implementation for minSdk 23–27.
     implementation("org.bouncycastle:bcprov-jdk15to18:1.87")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
