@@ -93,7 +93,7 @@ object RetroGamesStorage {
             val connection = (parsed.openConnection() as java.net.HttpURLConnection).apply {
                 connectTimeout = 15000
                 readTimeout = 60000
-                instanceFollowRedirects = false
+                instanceFollowRedirects = true
                 requestMethod = "GET"
                 setRequestProperty("User-Agent", "RetroGames-Android")
                 setRequestProperty("Accept", "application/octet-stream")
@@ -101,6 +101,9 @@ object RetroGamesStorage {
             try {
                 val code = connection.responseCode
                 if (code !in 200..299) return null
+                // O arquivo deve continuar vindo do domínio oficial do catálogo,
+                // mesmo quando o servidor responder com redirecionamento.
+                if (connection.url.protocol != "https" || connection.url.host != "hh3.gbdev.io") return null
                 if (connection.contentLengthLong > maxBytes) return null
 
                 fun copyBounded(output: java.io.OutputStream): Long {
