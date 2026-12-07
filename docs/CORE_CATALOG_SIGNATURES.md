@@ -2,7 +2,7 @@
 
 ## Estado atual: bloqueado por segurança
 
-O aplicativo possui um verificador Ed25519 em modo fail-closed. Como ainda não foi fornecida uma chave pública oficial e verificada do publicador, a lista de chaves confiáveis está vazia e **nenhum catálogo é aceito**. Isso é intencional: SHA-256 isoladamente não prova autoria.
+O aplicativo possui um verificador Ed25519 em modo fail-closed, usando a API leve do Bouncy Castle (`bcprov-jdk15to18`) para manter compatibilidade com Android API 23–27. Como ainda não foi fornecida uma chave pública oficial e verificada do publicador, a lista de chaves confiáveis está vazia e **nenhum catálogo é aceito**. Isso é intencional: SHA-256 isoladamente não prova autoria.
 
 ## Envelope validado
 
@@ -22,10 +22,10 @@ O payload assinado deve incluir todos os campos de cada pacote: ID, versão, pla
 1. Gerar a chave privada Ed25519 offline, em ambiente controlado.
 2. Manter a chave privada fora do repositório, GitHub Actions, APK e serviços públicos.
 3. Verificar o fingerprint da chave pública por canal independente.
-4. Adicionar somente a chave pública X.509 codificada em Base64 ao mapa `TRUSTED_PUBLIC_KEYS`, associada a um `keyId` estável.
+4. Adicionar somente a chave pública Ed25519 bruta de 32 bytes, codificada em Base64, ao mapa `TRUSTED_PUBLIC_KEYS`, associada a um `keyId` estável.
 5. Testar vetores válidos e inválidos antes de habilitar qualquer download.
 
-Não gerar nem inventar uma chave de produção neste projeto. O runtime Java/Android pode não oferecer Ed25519 em todas as versões suportadas (minSdk 23); nessas versões, a verificação falha fechada. Antes de ativar a distribuição para API 23–27, incluir e auditar um provider Ed25519 compatível ou elevar o requisito mínimo.
+Não gerar nem inventar uma chave de produção neste projeto. A verificação Ed25519 agora usa o mecanismo leve do Bouncy Castle 1.87, sem depender da disponibilidade do algoritmo no provider JCA do sistema. O teste de referência RFC 8032 valida o vetor conhecido em JVM. Ainda é necessário testar em aparelhos/emuladores API 23, 24, 25, 26 e 27 antes de liberar downloads.
 
 ## Próximas etapas após provisionar a chave
 
