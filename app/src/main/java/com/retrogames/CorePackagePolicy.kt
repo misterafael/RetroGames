@@ -28,6 +28,14 @@ sealed interface CorePackageValidation {
     data class Rejected(val reason: String) : CorePackageValidation
 }
 
+
+sealed interface CorePackageStoreResult {
+    data class Stored(val fileName: String, val sizeBytes: Long) : CorePackageStoreResult
+    data class AlreadyStored(val fileName: String) : CorePackageStoreResult
+    data class Rejected(val reason: String) : CorePackageStoreResult
+    data class Failed(val reason: String) : CorePackageStoreResult
+}
+
 object CorePackagePolicy {
     private const val MAX_PACKAGE_BYTES = 256L * 1024L * 1024L
     private val idPattern = Regex("^[a-z0-9][a-z0-9._-]{1,63}$")
