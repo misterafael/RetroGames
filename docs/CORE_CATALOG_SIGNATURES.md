@@ -15,7 +15,7 @@ Antes de interpretar o payload, o cliente valida:
 
 Não parsear e serializar novamente o JSON antes da verificação: a assinatura deve ser calculada sobre os bytes originais, sem alterações.
 
-O payload assinado deve incluir todos os campos de cada pacote: ID, versão, plataformas, ABI, licença, URL, SHA-256 e tamanho. A etapa de download ainda deverá validar redirects, hosts HTTPS permitidos, tamanho e checksum.
+O payload assinado deve incluir todos os campos de cada pacote: ID, versão, plataformas, ABI, licença, URL, SHA-256 e tamanho. Foi adicionado um cliente HTTP de catálogo que aceita apenas HTTPS, host explicitamente permitido, sem credenciais, query string, fragmento ou porta não padrão; não segue redirects e limita o envelope a 2 MiB e o payload a 1 MiB. Ele verifica a assinatura antes de devolver os bytes do payload. A lista de hosts continua vazia/não configurada até o responsável definir a origem oficial.
 
 ## Ativação de um publicador
 
@@ -27,7 +27,11 @@ O payload assinado deve incluir todos os campos de cada pacote: ID, versão, pla
 
 Não gerar nem inventar uma chave de produção neste projeto. A verificação Ed25519 agora usa o mecanismo leve do Bouncy Castle 1.87, sem depender da disponibilidade do algoritmo no provider JCA do sistema. O teste de referência RFC 8032 valida o vetor conhecido em JVM. Ainda é necessário testar em aparelhos/emuladores API 23, 24, 25, 26 e 27 antes de liberar downloads.
 
-## Próximas etapas após provisionar a chave
+## Transporte implementado
+
+`CoreCatalogHttpClient` realiza uma requisição síncrona e deve ser chamado em thread de background. O chamador fornece o endpoint e a allowlist de hosts; allowlist vazia rejeita tudo. O envelope JSON esperado contém `payloadBase64`, `signatureBase64`, `keyId`, `catalogVersion` e `expiresAtEpochSeconds`. O payload é autenticado como bytes exatos e ainda não é interpretado nem instalado pelo cliente.
+
+## Próximas etapas após provisionar a chave e definir a origem oficial
 
 - Buscar o catálogo de uma origem oficial configurada.
 - Verificar assinatura e validade antes de interpretar os manifestos.
