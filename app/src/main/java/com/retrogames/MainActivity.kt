@@ -447,27 +447,38 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
                                     local.name.substringBeforeLast(".", local.name).equals(remote.title, ignoreCase = true)
                                 }
                             }.take((4 - localSearchResults.size).coerceAtLeast(0)).forEach { remote ->
+                                val downloadedGame = games.firstOrNull {
+                                    it.name.equals(remote.filename.substringAfterLast('/'), ignoreCase = true)
+                                }
                                 Row(
                                     Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Text(remote.title, color = Color.White, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                                    Button(
-                                        enabled = downloadingSlug == null,
-                                        onClick = {
-                                            downloadingSlug = remote.slug
-                                            downloadStatus = "Baixando..."
-                                            scope.launch {
-                                                val result = withContext(Dispatchers.IO) {
-                                                    RetroGamesStorage.downloadGame(context, remote.downloadUrl, remote.filename)
+                                    if (downloadedGame != null) {
+                                        Button(onClick = {
+                                            recordPlayed(downloadedGame)
+                                            if (downloadedGame.name.substringAfterLast(".", "").lowercase() in setOf("gb", "gbc", "gba")) onLaunchGame(downloadedGame)
+                                            else EmulatorManager.openGame(context, downloadedGame.uri, downloadedGame.name, downloadedGame.system)
+                                        }) { Text("Jogar") }
+                                    } else {
+                                        Button(
+                                            enabled = downloadingSlug == null,
+                                            onClick = {
+                                                downloadingSlug = remote.slug
+                                                downloadStatus = "Baixando..."
+                                                scope.launch {
+                                                    val result = withContext(Dispatchers.IO) {
+                                                        RetroGamesStorage.downloadGame(context, remote.downloadUrl, remote.filename)
+                                                    }
+                                                    downloadingSlug = null
+                                                    downloadStatus = if (result != null) "Jogo salvo em RetroGames/Jogos." else "Não foi possível baixar este arquivo."
+                                                    refreshToken++
                                                 }
-                                                downloadingSlug = null
-                                                downloadStatus = if (result != null) "Jogo salvo em RetroGames/Jogos." else "Não foi possível baixar este arquivo."
-                                                refreshToken++
                                             }
-                                        }
-                                    ) { Text(if (downloadingSlug == remote.slug) "Baixando..." else "Baixar") }
+                                        ) { Text(if (downloadingSlug == remote.slug) "Baixando..." else "Baixar") }
+                                    }
                                 }
                             }
                             if (downloadStatus.isNotBlank()) {
