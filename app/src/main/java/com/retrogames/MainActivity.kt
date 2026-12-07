@@ -410,25 +410,32 @@ private fun RetroGamesHome(onLaunchGame: (GameEntry) -> Unit) {
                     ) {
                         Text(remote.title, color = Color.White,
                             modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
-                        Button(
-                            enabled = downloadingSlug == null,
-                            onClick = {
-                                downloadingSlug = remote.slug
-                                downloadStatus = ""
-                                scope.launch {
-                                    val result = withContext(Dispatchers.IO) {
-                                        RetroGamesStorage.downloadGame(context, remote.downloadUrl, remote.filename)
-                                    }
-                                    downloadingSlug = null
-                                    if (result != null) {
-                                        downloadStatus = "Download concluído"
-                                        refreshToken++
-                                    } else {
-                                        downloadStatus = "Falha no download"
+                        val downloadedGame = games.firstOrNull {
+                            it.name.equals(remote.filename.substringAfterLast('/'), ignoreCase = true)
+                        }
+                        if (downloadedGame != null) {
+                            Button(onClick = { play(downloadedGame) }) { Text("Jogar") }
+                        } else {
+                            Button(
+                                enabled = downloadingSlug == null,
+                                onClick = {
+                                    downloadingSlug = remote.slug
+                                    downloadStatus = ""
+                                    scope.launch {
+                                        val result = withContext(Dispatchers.IO) {
+                                            RetroGamesStorage.downloadGame(context, remote.downloadUrl, remote.filename)
+                                        }
+                                        downloadingSlug = null
+                                        if (result != null) {
+                                            downloadStatus = "Download concluído"
+                                            refreshToken++
+                                        } else {
+                                            downloadStatus = "Falha no download"
+                                        }
                                     }
                                 }
-                            }
-                        ) { Text(if (downloadingSlug == remote.slug) "Baixando..." else "Baixar") }
+                            ) { Text(if (downloadingSlug == remote.slug) "Baixando..." else "Baixar") }
+                        }
                     }
                 }
                 if (downloadStatus.isNotBlank()) {
