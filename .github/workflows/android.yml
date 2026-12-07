@@ -2,7 +2,7 @@ name: Android Build
 
 on:
   push:
-    branches: [ "main", "feature/in-app-emulation-foundation" ]
+    branches: [ "main", "feature/in-app-emulation-foundation", "feature/automatic-core-discovery" ]
   pull_request:
     branches: [ "main" ]
   workflow_dispatch:
@@ -79,8 +79,8 @@ jobs:
 
           code, name = max(versions, default=(6, "0.1.5"), key=lambda item: item[0])
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
-              env.write(f"APP_VERSION_CODE={code}\n")
-              env.write(f"APP_VERSION_NAME={name}\n")
+              env.write(f"APP_VERSION_CODE={code}\\n")
+              env.write(f"APP_VERSION_NAME={name}\\n")
           print(f"Debug APK version aligned to test release: {code} ({name})")
           PY
 
