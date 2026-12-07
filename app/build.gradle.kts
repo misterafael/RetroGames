@@ -14,7 +14,7 @@ android {
         targetSdk = 35
         versionCode = System.getenv("APP_VERSION_CODE")?.toIntOrNull() ?: 6
         versionName = System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "0.1.5"
-        buildConfigField("String", "UPDATE_CHANNEL", "\"\u0024{providers.gradleProperty("updateChannel").orElse("public").get()}\"")
+        buildConfigField("String", "UPDATE_CHANNEL", "\"" + providers.gradleProperty("updateChannel").orElse("public").get() + "\"")
         ndk { abiFilters += listOf("arm64-v8a") }
     }
     signingConfigs {
