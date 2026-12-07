@@ -30,10 +30,10 @@ android {
     }
     buildTypes {
         getByName("debug") {
-            buildConfigField("String", "UPDATE_CHANNEL", "\"test\"")
+        buildConfigField("String", "UPDATE_CHANNEL", "\"" + providers.gradleProperty("updateChannel").orElse("public").get() + "\"")
         }
         getByName("release") {
-            buildConfigField("String", "UPDATE_CHANNEL", "\"\u0024{providers.gradleProperty("updateChannel").orElse("public").get()}\"")
+        buildConfigField("String", "UPDATE_CHANNEL", "\"" + providers.gradleProperty("updateChannel").orElse("public").get() + "\"")
             signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
         }
