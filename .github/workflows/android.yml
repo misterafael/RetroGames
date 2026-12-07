@@ -51,6 +51,39 @@ jobs:
         with:
           gradle-version: "8.9"
 
+      - name: Match debug version to latest test release
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import urllib.request
+
+          request = urllib.request.Request(
+              "https://api.github.com/repos/misterafael/RetroGames/releases?per_page=100",
+              headers={"Accept": "application/vnd.github+json", "User-Agent": "RetroGames-CI"}
+          )
+          with urllib.request.urlopen(request, timeout=20) as response:
+              releases = json.load(response)
+
+          versions = []
+          for release in releases:
+              if release.get("draft") or not release.get("prerelease"):
+                  continue
+              tag = release.get("tag_name", "")
+              try:
+                  code = int(tag.removeprefix("v"))
+              except ValueError:
+                  continue
+              name = (release.get("name") or f"0.1.{code}").removeprefix("RetroGames ").strip()
+              versions.append((code, name))
+
+          code, name = max(versions, default=(6, "0.1.5"), key=lambda item: item[0])
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              env.write(f"APP_VERSION_CODE={code}\n")
+              env.write(f"APP_VERSION_NAME={name}\n")
+          print(f"Debug APK version aligned to test release: {code} ({name})")
+          PY
+
       - name: Build debug APK
         run: gradle assembleDebug
 
