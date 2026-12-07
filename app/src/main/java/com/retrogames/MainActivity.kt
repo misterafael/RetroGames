@@ -88,7 +88,7 @@ private fun RetroGamesApp() {
         } else {
             prefs.edit().apply {
                 storageCategories.forEach { category ->
-                    if (getString(category.key, null).isNullOrBlank()) {
+                    if (prefs.getString(category.key, null).isNullOrBlank()) {
                         putString(category.key, currentLocation)
                     }
                 }
