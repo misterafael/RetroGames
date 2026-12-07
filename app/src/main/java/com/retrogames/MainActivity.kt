@@ -73,80 +73,51 @@ class MainActivity : ComponentActivity() {
 private fun RetroGamesApp() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("retrogames_storage", 0) }
-    var setupComplete by remember { mutableStateOf(prefs.getBoolean("setup_complete", false)) }
-    var editingLocations by remember { mutableStateOf(false) }
-    var showingEmulators by remember { mutableStateOf(false) }
+    var storageReady by remember { mutableStateOf(false) }
     var selectedGameForPlayer by remember { mutableStateOf<GameEntry?>(null) }
-    var selectedLocation by remember {
-        mutableStateOf(prefs.getString("games_location", "") ?: "")
+
+    // Usa automaticamente o destino já configurado. Em instalações novas,
+    // cria a estrutura interna sem pedir que a pessoa escolha ou gerencie pastas.
+    LaunchedEffect(Unit) {
+        val currentLocation = prefs.getString("games_location", "").orEmpty()
+        if (currentLocation.isBlank()) {
+            prefs.edit().apply {
+                storageCategories.forEach { putString(it.key, "internal") }
+                apply()
+            }
+        } else {
+            prefs.edit().apply {
+                storageCategories.forEach { category ->
+                    if (getString(category.key, null).isNullOrBlank()) {
+                        putString(category.key, currentLocation)
+                    }
+                }
+                apply()
+            }
+        }
+        storageReady = RetroGamesStorage.initialize(context)
     }
-    var storageError by remember { mutableStateOf("") }
-    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
-        if (uri != null) {
-            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            val permissionGranted = runCatching {
-                context.contentResolver.takePersistableUriPermission(uri, flags)
-                true
-            }.getOrDefault(false)
-            if (!permissionGranted) {
-                storageError = "Não foi possível autorizar a gravação nesse local. Escolha a pasta novamente e confirme Permitir."
-            } else {
-                val previous = selectedLocation
-                selectedLocation = uri.toString()
-                val edit = prefs.edit()
-                storageCategories.forEach { edit.putString(it.key, selectedLocation) }
-                edit.apply()
-                val created = RetroGamesStorage.initialize(context)
-                if (created) {
-                    prefs.edit().putBoolean("setup_complete", true).apply()
-                    setupComplete = true
-                    editingLocations = false
-                    storageError = ""
-                } else {
-                    selectedLocation = previous
-                    prefs.edit().putBoolean("setup_complete", false).apply()
-                    storageError = "O Android não permitiu criar ou validar todas as pastas. Escolha uma pasta do cartão/USB com permissão de gravação."
+
+    if (!storageReady) {
+        Surface(Modifier.fillMaxSize(), color = Color(0xFF10131C)) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("Preparando o RetroGames...", color = Color.White)
+            }
+        }
+    } else if (selectedGameForPlayer != null) {
+        val game = selectedGameForPlayer!!
+        when (game.name.substringAfterLast(".", "").lowercase()) {
+            "gba" -> GbaPlayerScreen(gameUri = game.uri, gameName = game.name, onBack = { selectedGameForPlayer = null })
+            "gb", "gbc" -> SameBoyPlayerScreen(gameUri = game.uri, gameName = game.name, onBack = { selectedGameForPlayer = null })
+            else -> {
+                LaunchedEffect(game.uri) {
+                    EmulatorManager.openGame(context, game.uri, game.name, game.system)
+                    selectedGameForPlayer = null
                 }
             }
         }
-    }
-
-    if (!setupComplete || editingLocations) {
-        StorageSetupScreen(
-            selectedLocation = selectedLocation,
-            isEditing = setupComplete,
-            storageError = storageError,
-            onInternal = {
-                val previous = selectedLocation
-                selectedLocation = "internal"
-                val edit = prefs.edit()
-                storageCategories.forEach { edit.putString(it.key, selectedLocation) }
-                edit.apply()
-                if (RetroGamesStorage.initialize(context)) {
-                    prefs.edit().putBoolean("setup_complete", true).apply()
-                    setupComplete = true
-                    editingLocations = false
-                    storageError = ""
-                } else {
-                    selectedLocation = previous
-                    prefs.edit().putBoolean("setup_complete", false).apply()
-                    storageError = "Não foi possível criar a estrutura de pastas na memória interna. Verifique o espaço disponível e tente novamente."
-                }
-            },
-            onExternal = { folderPicker.launch(null) },
-            onCancel = { editingLocations = false }
-        )
-    } else if (selectedGameForPlayer != null) {
-        val game = selectedGameForPlayer!!
-        if (game.name.substringAfterLast(".", "").lowercase() == "gba") {
-            GbaPlayerScreen(gameUri = game.uri, gameName = game.name, onBack = { selectedGameForPlayer = null })
-        } else {
-            SameBoyPlayerScreen(gameUri = game.uri, gameName = game.name, onBack = { selectedGameForPlayer = null })
-        }
-    } else if (showingEmulators) {
-        EmulatorManagerScreen(onBack = { showingEmulators = false })
     } else {
-        RetroGamesHome(onOpenStorage = { editingLocations = true }, onOpenEmulators = { showingEmulators = true }, onLaunchGame = { selectedGameForPlayer = it })
+        RetroGamesHome(onLaunchGame = { selectedGameForPlayer = it })
     }
 }
 
@@ -345,12 +316,11 @@ private fun StorageSummaryCard(title: String, count: Int, modifier: Modifier = M
     }
 }
 @Composable
-private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Unit, onLaunchGame: (GameEntry) -> Unit) {
+private fun RetroGamesHome(onLaunchGame: (GameEntry) -> Unit) {
     val context = LocalContext.current
-    var refreshToken by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
+    var refreshToken by remember { mutableStateOf(0) }
     val games = remember(refreshToken) { loadGames(context) }
-    val prefsHome = remember { context.getSharedPreferences("retrogames_home", 0) }
     var searchQuery by remember { mutableStateOf("") }
     var remoteGames by remember { mutableStateOf<List<CatalogGame>>(emptyList()) }
     var catalogLoading by remember { mutableStateOf(false) }
@@ -369,317 +339,119 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
             catalogLoading = false
         }
     }
-    var favoritesExpanded by remember { mutableStateOf(true) }
-    val favoriteIds = remember {
-        mutableStateListOf<String>().apply { addAll(prefsHome.getStringSet("favorite_game_ids", emptySet()).orEmpty()) }
-    }
-    val recentIds = remember {
-        mutableStateListOf<String>().apply {
-            addAll(prefsHome.getString("recent_game_ids", "").orEmpty().split("\n").filter { it.isNotBlank() }.take(4))
+
+    fun play(game: GameEntry) {
+        if (game.name.substringAfterLast(".", "").lowercase() in setOf("gb", "gbc", "gba")) {
+            onLaunchGame(game)
+        } else {
+            EmulatorManager.openGame(context, game.uri, game.name, game.system)
         }
     }
-    fun gameId(game: GameEntry) = game.uri.toString()
-    fun toggleFavorite(game: GameEntry) {
-        val id = gameId(game)
-        if (favoriteIds.contains(id)) favoriteIds.remove(id) else favoriteIds.add(id)
-        prefsHome.edit().putStringSet("favorite_game_ids", favoriteIds.toSet()).apply()
-    }
-    fun recordPlayed(game: GameEntry) {
-        val id = gameId(game)
-        recentIds.remove(id)
-        recentIds.add(0, id)
-        while (recentIds.size > 4) recentIds.removeAt(recentIds.lastIndex)
-        prefsHome.edit().putString("recent_game_ids", recentIds.joinToString("\n")).apply()
-    }
-    val favoriteGames = games.filter { gameId(it) in favoriteIds }
-    val recentGames = recentIds.mapNotNull { id -> games.firstOrNull { gameId(it) == id } }.take(4)
-    val localSearchResults = if (searchQuery.isBlank()) emptyList() else games.filter {
+
+    val localResults = if (searchQuery.isBlank()) emptyList() else games.filter {
         it.name.substringBeforeLast(".", it.name).contains(searchQuery.trim(), ignoreCase = true)
     }
-    val groupedGames = if (searchQuery.isBlank()) games.groupBy { it.system }.toList() else emptyList()
-
-    Surface(Modifier.fillMaxSize(), color = Color(0xFF10131C)) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item {
-                Column(Modifier.padding(top = 16.dp, bottom = 4.dp)) {
-                    Text("RETROGAMES", color = Color(0xFF72E0B5), fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
-                    Text("Sua coleção de clássicos", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
-                    Text("Biblioteca organizada por sistema", color = Color(0xFFB8C0D4), fontSize = 14.sp, modifier = Modifier.padding(top = 5.dp))
-                }
-            }
-            item {
-                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1B2030))) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("BUSCAR JOGOS", color = Color(0xFF72E0B5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        OutlinedTextField(
-                            value = searchQuery, onValueChange = { searchQuery = it },
-                            modifier = Modifier.fillMaxWidth(), singleLine = true,
-                            placeholder = { Text("Digite o nome do jogo") }, label = { Text("Pesquisar jogos") }
-                        )
-                        if (searchQuery.isNotBlank()) {
-                            Text(
-                                when {
-                                    catalogLoading -> "Pesquisando jogos..."
-                                    localSearchResults.isNotEmpty() || remoteGames.isNotEmpty() ->
-                                        "${localSearchResults.size + remoteGames.count { remote -> localSearchResults.none { it.name.substringBeforeLast(".", it.name).equals(remote.title, ignoreCase = true) } }} resultado(s)"
-                                    else -> "Nenhum resultado encontrado nas fontes integradas."
-                                },
-                                color = Color(0xFF72E0B5), fontSize = 12.sp
-                            )
-                            localSearchResults.take(4).forEach { game ->
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Text(game.name.substringBeforeLast(".", game.name), color = Color.White,
-                                        modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                                    Button(onClick = {
-                                        recordPlayed(game)
-                                        if (game.name.substringAfterLast(".", "").lowercase() in setOf("gb", "gbc", "gba")) onLaunchGame(game)
-                                        else EmulatorManager.openGame(context, game.uri, game.name, game.system)
-                                    }) { Text("Jogar") }
-                                }
-                            }
-                            remoteGames.filterNot { remote ->
-                                localSearchResults.any { local ->
-                                    local.name.substringBeforeLast(".", local.name).equals(remote.title, ignoreCase = true)
-                                }
-                            }.take((4 - localSearchResults.size).coerceAtLeast(0)).forEach { remote ->
-                                val downloadedGame = games.firstOrNull {
-                                    it.name.equals(remote.filename.substringAfterLast('/'), ignoreCase = true)
-                                }
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Text(remote.title, color = Color.White, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                                    if (downloadedGame != null) {
-                                        Button(onClick = {
-                                            recordPlayed(downloadedGame)
-                                            if (downloadedGame.name.substringAfterLast(".", "").lowercase() in setOf("gb", "gbc", "gba")) onLaunchGame(downloadedGame)
-                                            else EmulatorManager.openGame(context, downloadedGame.uri, downloadedGame.name, downloadedGame.system)
-                                        }) { Text("Jogar") }
-                                    } else {
-                                        Button(
-                                            enabled = downloadingSlug == null,
-                                            onClick = {
-                                                downloadingSlug = remote.slug
-                                                downloadStatus = "Baixando..."
-                                                scope.launch {
-                                                    val result = withContext(Dispatchers.IO) {
-                                                        RetroGamesStorage.downloadGame(context, remote.downloadUrl, remote.filename)
-                                                    }
-                                                    downloadingSlug = null
-                                                    downloadStatus = if (result != null) "Jogo salvo em RetroGames/Jogos." else "Não foi possível baixar este arquivo."
-                                                    refreshToken++
-                                                }
-                                            }
-                                        ) { Text(if (downloadingSlug == remote.slug) "Baixando..." else "Baixar") }
-                                    }
-                                }
-                            }
-                            if (downloadStatus.isNotBlank()) {
-                                Text(downloadStatus, color = Color(0xFFADB7CB), fontSize = 11.sp)
-                            }
-                            if (remoteGames.isEmpty() && !catalogLoading && localSearchResults.isEmpty()) {
-                                Text("A busca integrada encontra jogos comunitários de Game Boy, Game Boy Color e Game Boy Advance com licença que permite distribuição. Jogos comerciais ou de outros consoles podem não aparecer neste catálogo.", color = Color(0xFFADB7CB), fontSize = 11.sp)
-                            }
-                        }
-                    }
-                }
-            }
-            item {
-                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1B2030))) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("★ FAVORITOS", color = Color(0xFFFFC857), fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                            TextButton(onClick = { favoritesExpanded = !favoritesExpanded }) { Text(if (favoritesExpanded) "⌃" else "⌄") }
-                        }
-                        if (favoritesExpanded) {
-                            if (favoriteGames.isEmpty()) Text("Seus jogos favoritos aparecerão aqui.", color = Color(0xFFADB7CB), fontSize = 12.sp)
-                            else favoriteGames.forEach { game ->
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(game.name, color = Color.White, fontWeight = FontWeight.SemiBold)
-                                        Text(game.system, color = Color(0xFFADB7CB), fontSize = 11.sp)
-                                    }
-                                    TextButton(onClick = {
-                                        recordPlayed(game)
-                                        if (game.name.substringAfterLast(".", "").lowercase() in setOf("gb", "gbc", "gba")) onLaunchGame(game)
-                                        else EmulatorManager.openGame(context, game.uri, game.name, game.system)
-                                    }) { Text("Jogar") }
-                                    TextButton(onClick = { toggleFavorite(game) }) { Text("★") }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            item {
-                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1B2030))) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("JOGADOS RECENTEMENTE", color = Color(0xFF72E0B5), fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                        if (recentGames.isEmpty()) Text("Os quatro últimos jogos que você abrir aparecerão aqui.", color = Color(0xFFADB7CB), fontSize = 12.sp)
-                        else recentGames.forEach { game ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(game.name, color = Color.White, fontWeight = FontWeight.SemiBold)
-                                    Text(game.system, color = Color(0xFFADB7CB), fontSize = 11.sp)
-                                }
-                                TextButton(onClick = {
-                                    recordPlayed(game)
-                                    if (game.name.substringAfterLast(".", "").lowercase() in setOf("gb", "gbc", "gba")) onLaunchGame(game)
-                                    else EmulatorManager.openGame(context, game.uri, game.name, game.system)
-                                }) { Text("Jogar") }
-                            }
-                        }
-                    }
-                }
-            }
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { refreshToken++ }, modifier = Modifier.weight(1f)) { Text("Atualizar biblioteca") }
-                    OutlinedButton(onClick = onOpenStorage, modifier = Modifier.weight(1f)) { Text("Armazenamento") }
-                }
-                OutlinedButton(onClick = onOpenEmulators, modifier = Modifier.fillMaxWidth()) { Text("Gerenciar emuladores") }
-            }
-            if (games.isEmpty()) {
-                item {
-                    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF1B2030))) {
-                        Column(Modifier.padding(18.dp)) {
-                            Text("Nenhum jogo encontrado ainda", color = Color.White, fontWeight = FontWeight.Bold)
-                            Text("Coloque seus arquivos na pasta de jogos escolhida e toque em Atualizar biblioteca.",
-                                color = Color(0xFFADB7CB), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
-                        }
-                    }
-                }
-            } else {
-                items(groupedGames, key = { it.first }) { (system, systemGames) ->
-                    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFF1B2030))) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("🎮", fontSize = 20.sp)
-                                Text(system, color = Color(0xFF72E0B5), fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 9.dp))
-                                Spacer(Modifier.weight(1f))
-                                Text("${systemGames.size}", color = Color(0xFFADB7CB), fontSize = 12.sp)
-                            }
-                            systemGames.forEach { game ->
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(game.name, color = Color.White, fontWeight = FontWeight.SemiBold)
-                                        Text("${game.location} • ${game.size}", color = Color(0xFFADB7CB), fontSize = 12.sp)
-                                    }
-                                    TextButton(onClick = { toggleFavorite(game) }) {
-                                        Text(if (favoriteIds.contains(gameId(game))) "★" else "☆", color = Color(0xFFFFC857), fontSize = 20.sp)
-                                    }
-                                    OutlinedButton(onClick = {
-                                        recordPlayed(game)
-                                        if (game.name.substringAfterLast(".", "").lowercase() in setOf("gb", "gbc")) onLaunchGame(game)
-                                        else EmulatorManager.openGame(context, game.uri, game.name, game.system)
-                                    }) { Text("Jogar") }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            item {
-                Text("Todos os jogos ficam juntos na única pasta Jogos. A plataforma é identificada na biblioteca, sem criar subpastas por console.",
-                    color = Color(0xFF7F899F), fontSize = 12.sp, modifier = Modifier.padding(vertical = 14.dp))
-            }
+    val shownLocalGames = if (searchQuery.isBlank()) games else localResults
+    val remoteOnly = remoteGames.filterNot { remote ->
+        games.any { local ->
+            local.name.substringBeforeLast(".", local.name).equals(remote.title, ignoreCase = true) ||
+                local.name.equals(remote.filename.substringAfterLast('/'), ignoreCase = true)
         }
     }
-}
+    val totalShown = (shownLocalGames.size + remoteOnly.size).coerceAtMost(4)
 
-
-@Composable
-private fun EmulatorManagerScreen(onBack: () -> Unit) {
-    val context = LocalContext.current
-    val packages = remember {
-        mutableStateMapOf<String, String>().apply {
-            EmulatorManager.platforms.forEach { put(it.key, EmulatorManager.packageFor(context, it.key)) }
-        }
-    }
     Surface(Modifier.fillMaxSize(), color = Color(0xFF10131C)) {
         LazyColumn(
             Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item {
-                Column(Modifier.padding(top = 12.dp, bottom = 4.dp)) {
-                    Text("RETROGAMES", color = Color(0xFF72E0B5), fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
-                    Text("Gerenciar emuladores", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+                Text("RETROGAMES", color = Color(0xFF72E0B5), fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+            }
+            item {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it; downloadStatus = "" },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    placeholder = { Text("Digite o nome do jogo") },
+                    label = { Text("Pesquisar jogo") }
+                )
+            }
+            if (searchQuery.isNotBlank()) {
+                item {
                     Text(
-                        "Escolha um emulador detectado no aparelho ou informe manualmente o pacote Android. A detecção usa nomes conhecidos; se um aplicativo não aparecer, você ainda pode configurá-lo manualmente. Se deixar em branco, o Android mostrará os aplicativos disponíveis ao abrir o jogo.",
-                        color = Color(0xFFB8C0D4), fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)
+                        when {
+                            catalogLoading -> "Pesquisando..."
+                            totalShown > 0 -> "$totalShown resultado(s)"
+                            else -> "Nenhum jogo encontrado"
+                        },
+                        color = Color(0xFFADB7CB), fontSize = 12.sp
                     )
                 }
-            }
-            items(EmulatorManager.platforms, key = { it.key }) { platform ->
-                val installedApps = remember(platform.key) {
-                    EmulatorManager.findInstalledEmulators(context, platform.key)
+                items(shownLocalGames.take(4), key = { "local:" + it.uri.toString() }) { game ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(game.name.substringBeforeLast(".", game.name), color = Color.White,
+                            modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                        Button(onClick = { play(game) }) { Text("Jogar") }
+                    }
                 }
-                Card(
-                    Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1B2030))
-                ) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(platform.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                        Text(platform.description, color = Color(0xFFADB7CB), fontSize = 12.sp)
-                        OutlinedTextField(
-                            value = packages[platform.key].orEmpty(),
-                            onValueChange = { packages[platform.key] = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            label = { Text("Pacote Android (opcional)") },
-                            placeholder = { Text("ex.: nome.do.pacote") }
-                        )
-                        if (installedApps.isNotEmpty()) {
-                            Text("Emuladores detectados neste aparelho", color = Color(0xFF72E0B5), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            installedApps.forEach { app ->
-                                OutlinedButton(
-                                    onClick = {
-                                        packages[platform.key] = app.packageName
-                                        EmulatorManager.savePackage(context, platform.key, app.packageName)
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) { Text("Usar ${app.label}", maxLines = 1) }
+                items(remoteOnly.take((4 - shownLocalGames.size).coerceAtLeast(0)), key = { "remote:" + it.slug }) { remote ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(remote.title, color = Color.White,
+                            modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                        Button(
+                            enabled = downloadingSlug == null,
+                            onClick = {
+                                downloadingSlug = remote.slug
+                                downloadStatus = ""
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) {
+                                        RetroGamesStorage.downloadGame(context, remote.downloadUrl, remote.filename)
+                                    }
+                                    downloadingSlug = null
+                                    if (result != null) {
+                                        downloadStatus = "Download concluído"
+                                        refreshToken++
+                                    } else {
+                                        downloadStatus = "Falha no download"
+                                    }
+                                }
                             }
-                        } else {
-                            Text("Nenhum emulador conhecido foi detectado. Você ainda pode informar o pacote manualmente ou usar o seletor do Android ao abrir um jogo.",
-                                color = Color(0xFFFFC857), fontSize = 12.sp)
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = { EmulatorManager.savePackage(context, platform.key, packages[platform.key].orEmpty()) },
-                                modifier = Modifier.weight(1f)
-                            ) { Text("Salvar") }
-                            OutlinedButton(
-                                onClick = {
-                                    packages[platform.key] = ""
-                                    EmulatorManager.savePackage(context, platform.key, "")
-                                },
-                                modifier = Modifier.weight(1f)
-                            ) { Text("Limpar associação") }
+                        ) { Text(if (downloadingSlug == remote.slug) "Baixando..." else "Baixar") }
+                    }
+                }
+                if (downloadStatus.isNotBlank()) {
+                    item { Text(downloadStatus, color = Color(0xFFADB7CB), fontSize = 12.sp) }
+                }
+            } else {
+                if (games.isEmpty()) {
+                    item { Text("Sua biblioteca está vazia.", color = Color(0xFFADB7CB), fontSize = 13.sp) }
+                } else {
+                    items(games, key = { it.uri.toString() }) { game ->
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(game.name.substringBeforeLast(".", game.name), color = Color.White,
+                                modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                            Button(onClick = { play(game) }) { Text("Jogar") }
                         }
                     }
                 }
             }
-            item {
-                Text(
-                    "O RetroGames não instala emuladores nem inclui jogos. A associação só direciona a abertura; a compatibilidade depende do aplicativo escolhido e do formato do arquivo.",
-                    color = Color(0xFF8995AA), fontSize = 12.sp, modifier = Modifier.padding(vertical = 10.dp)
-                )
-                OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text("Voltar à biblioteca") }
-            }
         }
     }
 }
+
