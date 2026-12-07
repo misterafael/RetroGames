@@ -77,9 +77,10 @@ object RetroGamesStorage {
     fun internalAuxiliaryFilesDirectory(context: Context): File? = internalDirectory(context, "auxiliary_location")
 
     /**
-     * Persiste um pacote de núcleo previamente autorizado e validado.
-     * Não extrai nem carrega o binário: isso só ocorre após existir um loader
-     * nativo compatível e um manifesto autenticado.
+     * Persiste um pacote de núcleo com metadados e hash validados.
+     * Esta função NÃO autentica o publicador nem baixa o arquivo. Só deve ser
+     * chamada depois da verificação criptográfica de um manifesto confiável.
+     * Não extrai nem carrega o binário; falta um loader nativo compatível.
      */
     fun storeCorePackage(
         context: Context,
