@@ -17,6 +17,12 @@ Não parsear e serializar novamente o JSON antes da verificação: a assinatura 
 
 O payload assinado deve incluir todos os campos de cada pacote: ID, versão, plataformas, ABI, licença, URL, SHA-256 e tamanho. Foi adicionado um cliente HTTP de catálogo que aceita apenas HTTPS, host explicitamente permitido, sem credenciais, query string, fragmento ou porta não padrão; não segue redirects e limita o envelope a 2 MiB e o payload a 1 MiB. Ele verifica a assinatura antes de devolver os bytes do payload. A lista de hosts continua vazia/não configurada até o responsável definir a origem oficial.
 
+## Formato do payload assinado
+
+Depois da verificação Ed25519 do envelope, `CoreCatalogParser` interpreta o payload sem alterar os bytes assinados. O formato atual é JSON com `schemaVersion` igual a 1, `catalogVersion` igual à versão do envelope e uma lista `packages`. Cada item contém exatamente `coreId`, `version`, `platformIds`, `abi`, `license`, `downloadUrl`, `sha256` e `sizeBytes`. Campos desconhecidos, IDs repetidos, plataformas duplicadas, versão divergente, ABI incompatível, licença não aprovada ou manifesto inválido rejeitam o catálogo inteiro. O parser aceita no máximo 256 pacotes e 1 MiB de payload.
+
+O parser somente produz metadados validados. Ele não baixa, extrai, grava ou carrega bibliotecas. A chave pública continua não configurada e o parser não deve ser usado como substituto da verificação criptográfica do envelope.
+
 ## Ativação de um publicador
 
 1. Gerar a chave privada Ed25519 offline, em ambiente controlado.
