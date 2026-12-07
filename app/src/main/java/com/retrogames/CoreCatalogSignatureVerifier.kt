@@ -1,9 +1,9 @@
 package com.retrogames
 
+import java.io.ByteArrayOutputStream
 import java.security.KeyFactory
 import java.security.Signature
 import java.security.spec.X509EncodedKeySpec
-import java.util.Base64
 
 /**
  * Fail-closed Ed25519 verifier for signed core-catalog payloads.
@@ -22,8 +22,8 @@ object CoreCatalogSignatureVerifier {
         val encodedPublicKey = TRUSTED_PUBLIC_KEYS[keyId] ?: return false
 
         return runCatching {
-            val publicKeyBytes = Base64.getDecoder().decode(encodedPublicKey)
-            val signatureBytes = Base64.getDecoder().decode(signatureBase64)
+            val publicKeyBytes = decodeBase64(encodedPublicKey) ?: return false
+            val signatureBytes = decodeBase64(signatureBase64) ?: return false
             if (signatureBytes.size != 64) return false
 
             val publicKey = KeyFactory.getInstance("Ed25519")
@@ -34,6 +34,38 @@ object CoreCatalogSignatureVerifier {
                 verify(signatureBytes)
             }
         }.getOrDefault(false)
+    }
+
+    private fun decodeBase64(value: String): ByteArray? {
+        val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+        val clean = value.trim()
+        if (clean.isEmpty() || clean.length % 4 != 0) return null
+        val output = ByteArrayOutputStream()
+        var buffer = 0
+        var bits = 0
+        var paddingStarted = false
+        var padding = 0
+        for (char in clean) {
+            if (char == '=') {
+                paddingStarted = true
+                padding++
+                if (padding > 2) return null
+                continue
+            }
+            if (paddingStarted) return null
+            val digit = alphabet.indexOf(char)
+            if (digit < 0) return null
+            buffer = (buffer shl 6) or digit
+            bits += 6
+            if (bits >= 8) {
+                bits -= 8
+                output.write((buffer shr bits) and 0xff)
+            }
+        }
+        if (padding == 1 && bits != 2) return null
+        if (padding == 2 && bits != 4) return null
+        if (padding == 0 && bits != 0) return null
+        return output.toByteArray()
     }
 
     /** Exposed for diagnostics/tests; never returns key material. */
