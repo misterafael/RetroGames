@@ -77,6 +77,97 @@ object RetroGamesStorage {
     fun internalAuxiliaryFilesDirectory(context: Context): File? = internalDirectory(context, "auxiliary_location")
 
     /**
+     * Persiste um pacote de núcleo previamente autorizado e validado.
+     * Não extrai nem carrega o binário: isso só ocorre após existir um loader
+     * nativo compatível e um manifesto autenticado.
+     */
+    fun storeCorePackage(
+        context: Context,
+        manifest: CorePackageManifest,
+        source: java.io.InputStream
+    ): CorePackageStoreResult {
+        val validation = CorePackagePolicy.validateManifest(
+            manifest,
+            android.os.Build.SUPPORTED_ABIS.toSet()
+        )
+        if (validation !is CorePackageValidation.Valid) {
+            return CorePackageStoreResult.Rejected(
+                (validation as CorePackageValidation.Rejected).reason
+            )
+        }
+
+        val safeId = manifest.coreId
+        val safeVersion = manifest.version.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val fileName = "${safeId}-${safeVersion}-${manifest.sha256.lowercase()}.zip"
+        val maxBytes = 256L * 1024L * 1024L
+
+        return runCatching {
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            var total = 0L
+
+            fun copyAndVerify(output: java.io.OutputStream) {
+                val buffer = ByteArray(32 * 1024)
+                while (true) {
+                    val count = source.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    if (total > maxBytes || total > manifest.sizeBytes) {
+                        throw IllegalStateException("O pacote excede o tamanho declarado.")
+                    }
+                    digest.update(buffer, 0, count)
+                    output.write(buffer, 0, count)
+                }
+                output.flush()
+                if (total != manifest.sizeBytes) {
+                    throw IllegalStateException("O tamanho do pacote não corresponde ao manifesto.")
+                }
+                val actual = digest.digest().joinToString("") { "%02x".format(it) }
+                if (!actual.equals(manifest.sha256, ignoreCase = true)) {
+                    throw IllegalStateException("A verificação SHA-256 do pacote falhou.")
+                }
+            }
+
+            if (selectedLocation(context) == INTERNAL) {
+                val directory = internalDirectory(context, "emulators_location")
+                    ?: return@runCatching CorePackageStoreResult.Failed("Pasta de emuladores indisponível.")
+                val target = File(directory, fileName)
+                if (target.exists()) return@runCatching CorePackageStoreResult.AlreadyStored(target.name)
+                val temporary = File(directory, "$fileName.part")
+                try {
+                    temporary.outputStream().use(::copyAndVerify)
+                    if (!temporary.renameTo(target)) {
+                        throw IllegalStateException("Não foi possível concluir a gravação do pacote.")
+                    }
+                    CorePackageStoreResult.Stored(target.name, target.length())
+                } finally {
+                    if (temporary.exists()) temporary.delete()
+                }
+            } else {
+                val directory = categoryDirectory(context, "emulators_location")
+                    ?: return@runCatching CorePackageStoreResult.Failed("Pasta de emuladores indisponível.")
+                if (directory.findFile(fileName) != null) {
+                    return@runCatching CorePackageStoreResult.AlreadyStored(fileName)
+                }
+                val temporary = directory.createFile("application/zip", "$fileName.part")
+                    ?: return@runCatching CorePackageStoreResult.Failed("Não foi possível criar o arquivo temporário.")
+                try {
+                    val output = context.contentResolver.openOutputStream(temporary.uri)
+                        ?: throw IllegalStateException("Não foi possível gravar o pacote.")
+                    output.use(::copyAndVerify)
+                    if (!temporary.renameTo(fileName)) {
+                        throw IllegalStateException("Não foi possível finalizar o pacote no armazenamento escolhido.")
+                    }
+                    CorePackageStoreResult.Stored(fileName, temporary.length())
+                } finally {
+                    temporary.delete()
+                }
+            }
+        }.getOrElse {
+            CorePackageStoreResult.Failed(it.message ?: "Falha ao armazenar o pacote.")
+        }
+    }
+
+    /**
      * Baixa somente arquivos do catálogo Homebrew Hub, por HTTPS, sem sobrescrever
      * arquivos existentes e mantendo o destino de armazenamento escolhido pelo usuário.
      */
