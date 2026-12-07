@@ -14,7 +14,7 @@ android {
         targetSdk = 35
         versionCode = System.getenv("APP_VERSION_CODE")?.toIntOrNull() ?: 6
         versionName = System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "0.1.5"
-        buildConfigField("String", "UPDATE_CHANNEL", "\"${providers.gradleProperty("updateChannel").orElse("public").get()}\"")
+        buildConfigField("String", "UPDATE_CHANNEL", "\"\u0024{providers.gradleProperty("updateChannel").orElse("public").get()}\"")
         ndk { abiFilters += listOf("arm64-v8a") }
     }
     signingConfigs {
@@ -33,7 +33,7 @@ android {
             buildConfigField("String", "UPDATE_CHANNEL", "\"test\"")
         }
         getByName("release") {
-            buildConfigField("String", "UPDATE_CHANNEL", "\"${providers.gradleProperty("updateChannel").orElse("public").get()}\"")
+            buildConfigField("String", "UPDATE_CHANNEL", "\"\u0024{providers.gradleProperty("updateChannel").orElse("public").get()}\"")
             signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
         }
@@ -69,5 +69,6 @@ dependencies {
     implementation("androidx.core:core:1.13.1")
     implementation("org.apache.commons:commons-compress:1.27.1")
     implementation("com.github.junrar:junrar:7.5.8")
+    testImplementation("junit:junit:4.13.2")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
