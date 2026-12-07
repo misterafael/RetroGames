@@ -1,16 +1,15 @@
 package com.retrogames
 
+import org.bouncycastle.crypto.params.Ed25519PublicKeyParameters
+import org.bouncycastle.crypto.signers.Ed25519Signer
 import java.io.ByteArrayOutputStream
-import java.security.KeyFactory
-import java.security.Signature
-import java.security.spec.X509EncodedKeySpec
 
 /**
  * Fail-closed Ed25519 verifier for signed core-catalog payloads.
  *
+ * Trusted public keys are raw 32-byte Ed25519 keys encoded as Base64.
  * The payload must be the exact byte sequence covered by the detached signature.
- * Do not parse and re-serialize JSON before verification. A production public key
- * must be pinned in TRUSTED_PUBLIC_KEYS after its fingerprint is verified out of band.
+ * Do not parse and re-serialize JSON before verification.
  */
 data class SignedCoreCatalogEnvelope(
     val payload: ByteArray,
@@ -46,14 +45,23 @@ object CoreCatalogSignatureVerifier {
         return runCatching {
             val publicKeyBytes = decodeBase64(encodedPublicKey) ?: return false
             val signatureBytes = decodeBase64(signatureBase64) ?: return false
-            if (signatureBytes.size != 64) return false
+            verifyEd25519(publicKeyBytes, payload, signatureBytes)
+        }.getOrDefault(false)
+    }
 
-            val publicKey = KeyFactory.getInstance("Ed25519")
-                .generatePublic(X509EncodedKeySpec(publicKeyBytes))
-            Signature.getInstance("Ed25519").run {
-                initVerify(publicKey)
-                update(payload)
-                verify(signatureBytes)
+    /** Uses Bouncy Castle's lightweight Ed25519 implementation on all supported Android APIs. */
+    internal fun verifyEd25519(
+        publicKeyBytes: ByteArray,
+        payload: ByteArray,
+        signatureBytes: ByteArray
+    ): Boolean {
+        if (publicKeyBytes.size != 32 || signatureBytes.size != 64) return false
+        return runCatching {
+            val publicKey = Ed25519PublicKeyParameters(publicKeyBytes, 0)
+            Ed25519Signer().run {
+                init(false, publicKey)
+                update(payload, 0, payload.size)
+                verifySignature(signatureBytes)
             }
         }.getOrDefault(false)
     }
