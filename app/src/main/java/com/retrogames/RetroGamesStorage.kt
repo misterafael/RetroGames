@@ -150,6 +150,7 @@ object RetroGamesStorage {
                 }
                 val temporary = directory.createFile("application/zip", "$fileName.part")
                     ?: return@runCatching CorePackageStoreResult.Failed("Não foi possível criar o arquivo temporário.")
+                var renamed = false
                 try {
                     val output = context.contentResolver.openOutputStream(temporary.uri)
                         ?: throw IllegalStateException("Não foi possível gravar o pacote.")
@@ -157,9 +158,12 @@ object RetroGamesStorage {
                     if (!temporary.renameTo(fileName)) {
                         throw IllegalStateException("Não foi possível finalizar o pacote no armazenamento escolhido.")
                     }
-                    CorePackageStoreResult.Stored(fileName, temporary.length())
+                    renamed = true
+                    val stored = directory.findFile(fileName)
+                        ?: throw IllegalStateException("O pacote final não foi localizado.")
+                    CorePackageStoreResult.Stored(fileName, stored.length())
                 } finally {
-                    temporary.delete()
+                    if (!renamed) temporary.delete()
                 }
             }
         }.getOrElse {
