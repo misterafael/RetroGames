@@ -12,10 +12,32 @@ import java.security.spec.X509EncodedKeySpec
  * Do not parse and re-serialize JSON before verification. A production public key
  * must be pinned in TRUSTED_PUBLIC_KEYS after its fingerprint is verified out of band.
  */
+data class SignedCoreCatalogEnvelope(
+    val payload: ByteArray,
+    val signatureBase64: String,
+    val keyId: String,
+    val catalogVersion: Long,
+    val expiresAtEpochSeconds: Long
+)
+
 object CoreCatalogSignatureVerifier {
     // Intentionally empty: no publisher key has been provisioned yet.
     // An empty/unknown key ID always rejects the catalog.
     private val TRUSTED_PUBLIC_KEYS: Map<String, String> = emptyMap()
+
+    /**
+     * Validates envelope metadata and signature before a caller parses the payload.
+     * The caller must pass the exact signed payload bytes, unchanged.
+     */
+    fun verifyEnvelope(
+        envelope: SignedCoreCatalogEnvelope,
+        nowEpochSeconds: Long = System.currentTimeMillis() / 1_000L
+    ): Boolean {
+        if (envelope.catalogVersion <= 0L) return false
+        if (envelope.expiresAtEpochSeconds <= nowEpochSeconds) return false
+        if (envelope.payload.isEmpty()) return false
+        return verify(envelope.payload, envelope.signatureBase64, envelope.keyId)
+    }
 
     fun verify(payload: ByteArray, signatureBase64: String, keyId: String): Boolean {
         if (payload.isEmpty() || keyId.isBlank() || signatureBase64.isBlank()) return false
