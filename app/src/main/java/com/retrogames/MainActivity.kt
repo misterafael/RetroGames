@@ -485,7 +485,7 @@ private fun RetroGamesHome(onOpenStorage: () -> Unit, onOpenEmulators: () -> Uni
                                 Text(downloadStatus, color = Color(0xFFADB7CB), fontSize = 11.sp)
                             }
                             if (remoteGames.isEmpty() && !catalogLoading && localSearchResults.isEmpty()) {
-                                Text("A busca consulta a biblioteca instalada e o catálogo remoto atualmente integrado. Outros catálogos serão adicionados nas próximas etapas.", color = Color(0xFFADB7CB), fontSize = 11.sp)
+                                Text("A busca integrada encontra jogos comunitários de Game Boy, Game Boy Color e Game Boy Advance com licença que permite distribuição. Jogos comerciais ou de outros consoles podem não aparecer neste catálogo.", color = Color(0xFFADB7CB), fontSize = 11.sp)
                             }
                         }
                     }
