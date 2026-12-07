@@ -69,6 +69,8 @@ dependencies {
     implementation("androidx.core:core:1.13.1")
     implementation("org.apache.commons:commons-compress:1.27.1")
     implementation("com.github.junrar:junrar:7.5.8")
+    // Android-compatible Ed25519 implementation for minSdk 23–27.
+    implementation("org.bouncycastle:bcprov-jdk15to18:1.87")
     testImplementation("junit:junit:4.13.2")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
