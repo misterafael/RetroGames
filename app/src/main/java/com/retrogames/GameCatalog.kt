@@ -28,20 +28,25 @@ object GameCatalog {
     fun search(query: String): List<CatalogGame> {
         if (query.isBlank()) return emptyList()
         val encoded = Uri.encode(query.trim())
-        val connection = (URL("https://hh3.gbdev.io/api/search?title=$encoded&page=0&page_elements=10")
-            .openConnection() as HttpURLConnection).apply {
-            connectTimeout = 10000
-            readTimeout = 15000
-            requestMethod = "GET"
-            setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "RetroGames-Android")
-        }
-        return try {
-            if (connection.responseCode !in 200..299) return emptyList()
-            val body = connection.inputStream.bufferedReader().use { it.readText() }
-            val root = JSONObject(body)
-            val entries = findEntriesArray(root) ?: return emptyList()
-            buildList {
+        val found = linkedMapOf<String, CatalogGame>()
+
+        // O catálogo limita cada página a dez itens. Percorremos páginas seguintes
+        // quando os primeiros resultados não possuem arquivo jogável/licença aberta.
+        for (page in 0..4) {
+            val connection = (URL("https://hh3.gbdev.io/api/search?title=$encoded&page=$page&page_elements=10")
+                .openConnection() as HttpURLConnection).apply {
+                connectTimeout = 10000
+                readTimeout = 15000
+                requestMethod = "GET"
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("User-Agent", "RetroGames-Android")
+            }
+            try {
+                if (connection.responseCode !in 200..299) break
+                val body = connection.inputStream.bufferedReader().use { it.readText() }
+                val root = JSONObject(body)
+                val entries = findEntriesArray(root) ?: break
+                if (entries.length() == 0) break
                 for (index in 0 until entries.length()) {
                     val entry = entries.optJSONObject(index) ?: continue
                     val title = entry.optString("title").trim()
@@ -55,21 +60,27 @@ object GameCatalog {
                     val filename = file.optString("filename").trim()
                     val extension = filename.substringAfterLast('.', "").lowercase()
                     if (filename.isBlank() || extension !in allowedExtensions) continue
-                    add(
+                    val encodedPath = filename.split('/').joinToString("/") { Uri.encode(it) }
+                    val encodedSlug = Uri.encode(slug)
+                    found.putIfAbsent(
+                        slug,
                         CatalogGame(
                             title = title,
                             slug = slug,
-                            filename = filename,
-                            downloadUrl = "https://hh3.gbdev.io/api/entry/$slug/${Uri.encode(filename)}"
+                            filename = filename.substringAfterLast('/'),
+                            downloadUrl = "https://hh3.gbdev.io/api/entry/" + encodedSlug + "/" + encodedPath
                         )
                     )
+                    if (found.size >= 4) break
                 }
-            }.distinctBy { it.slug }.take(10)
-        } catch (_: Exception) {
-            emptyList()
-        } finally {
-            connection.disconnect()
+                if (found.size >= 4) break
+            } catch (_: Exception) {
+                break
+            } finally {
+                connection.disconnect()
+            }
         }
+        return found.values.toList()
     }
 
     private fun findEntriesArray(root: JSONObject): JSONArray? {
