@@ -3,7 +3,7 @@ package com.retrogames
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.Base64
+import org.bouncycastle.util.encoders.Base64
 
 sealed interface CoreCatalogFetchResult {
     data class Verified(val payload: ByteArray, val catalogVersion: Long, val expiresAtEpochSeconds: Long) : CoreCatalogFetchResult
@@ -67,7 +67,7 @@ class CoreCatalogHttpClient(
             }
 
             val json = JSONObject(String(bytes, Charsets.UTF_8))
-            val payload = Base64.getDecoder().decode(json.getString("payloadBase64"))
+            val payload = Base64.decode(json.getString("payloadBase64"))
             if (payload.isEmpty() || payload.size > MAX_PAYLOAD_BYTES) {
                 return CoreCatalogFetchResult.Rejected("Conteúdo do catálogo vazio ou acima do limite.")
             }
