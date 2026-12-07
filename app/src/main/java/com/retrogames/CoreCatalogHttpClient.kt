@@ -18,7 +18,11 @@ sealed interface CoreCatalogFetchResult {
 class CoreCatalogHttpClient(
     private val allowedHosts: Set<String>,
     private val connectTimeoutMs: Int = 10_000,
-    private val readTimeoutMs: Int = 15_000
+    private val readTimeoutMs: Int = 15_000,
+    private val connectionFactory: (URL) -> HttpURLConnection = { url ->
+        url.openConnection() as? HttpURLConnection
+            ?: throw IllegalStateException("Tipo de conexão não suportado.")
+    }
 ) {
     companion object {
         private const val MAX_ENVELOPE_BYTES = 2 * 1024 * 1024
@@ -32,8 +36,7 @@ class CoreCatalogHttpClient(
 
         var connection: HttpURLConnection? = null
         return try {
-            connection = (URL(endpoint).openConnection() as? HttpURLConnection)
-                ?: return CoreCatalogFetchResult.Rejected("Tipo de conexão não suportado.")
+            connection = connectionFactory(URL(endpoint))
             connection.instanceFollowRedirects = false
             connection.connectTimeout = connectTimeoutMs.coerceIn(1_000, 30_000)
             connection.readTimeout = readTimeoutMs.coerceIn(1_000, 30_000)
@@ -67,16 +70,26 @@ class CoreCatalogHttpClient(
             }
 
             val json = JSONObject(String(bytes, Charsets.UTF_8))
-            val payload = Base64.decode(json.getString("payloadBase64"))
+            val payloadValue = json.opt("payloadBase64") as? String
+                ?: return CoreCatalogFetchResult.Rejected("Envelope do catálogo malformado.")
+            val signatureValue = json.opt("signatureBase64") as? String
+                ?: return CoreCatalogFetchResult.Rejected("Envelope do catálogo malformado.")
+            val keyIdValue = json.opt("keyId") as? String
+                ?: return CoreCatalogFetchResult.Rejected("Envelope do catálogo malformado.")
+            val versionValue = json.opt("catalogVersion") as? Number
+                ?: return CoreCatalogFetchResult.Rejected("Envelope do catálogo malformado.")
+            val expiryValue = json.opt("expiresAtEpochSeconds") as? Number
+                ?: return CoreCatalogFetchResult.Rejected("Envelope do catálogo malformado.")
+            val payload = Base64.decode(payloadValue)
             if (payload.isEmpty() || payload.size > MAX_PAYLOAD_BYTES) {
                 return CoreCatalogFetchResult.Rejected("Conteúdo do catálogo vazio ou acima do limite.")
             }
             val envelope = SignedCoreCatalogEnvelope(
                 payload = payload,
-                signatureBase64 = json.getString("signatureBase64"),
-                keyId = json.getString("keyId"),
-                catalogVersion = json.getLong("catalogVersion"),
-                expiresAtEpochSeconds = json.getLong("expiresAtEpochSeconds")
+                signatureBase64 = signatureValue,
+                keyId = keyIdValue,
+                catalogVersion = versionValue.toLong(),
+                expiresAtEpochSeconds = expiryValue.toLong()
             )
             if (!CoreCatalogSignatureVerifier.verifyEnvelope(envelope)) {
                 return CoreCatalogFetchResult.Rejected("Assinatura ou validade do catálogo inválida.")
