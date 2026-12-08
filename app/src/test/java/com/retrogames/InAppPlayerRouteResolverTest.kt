@@ -1,8 +1,6 @@
 package com.retrogames
 
 import android.content.Context
-import android.net.Uri
-import android.test.mock.MockContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -10,7 +8,7 @@ import org.junit.Before
 import org.junit.Test
 
 class InAppPlayerRouteResolverTest {
-    private val context: Context = MockContext()
+    private val context: Context = android.content.ContextWrapper(null)
 
     @Before
     fun registerTestEngines() {
