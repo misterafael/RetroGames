@@ -18,6 +18,7 @@ sealed interface CoreArchiveInstallResult {
     data class Installed(val directory: File, val files: Int) : CoreArchiveInstallResult
     data class InstalledSaf(val directoryUri: String, val files: Int) : CoreArchiveInstallResult
     data class Rejected(val reason: String) : CoreArchiveInstallResult
+    data object AlreadyInstalled : CoreArchiveInstallResult
     data class Failed(val reason: String) : CoreArchiveInstallResult
 }
 
@@ -54,7 +55,7 @@ object CoreArchiveInstaller {
             if ((!base.isDirectory && !base.mkdirs()) ||
                 (!stagingRoot.isDirectory && !stagingRoot.mkdirs())
             ) return CoreArchiveInstallResult.Failed("Não foi possível preparar a pasta de instalação.")
-            if (target.exists()) return CoreArchiveInstallResult.Rejected("Esta versão do núcleo já está instalada.")
+            if (target.exists()) return CoreArchiveInstallResult.AlreadyInstalled
             if (!staging.mkdir()) return CoreArchiveInstallResult.Failed("Não foi possível criar a pasta temporária.")
 
             val inspected = FileInputStream(archive).use(CoreArchivePolicy::inspect)
