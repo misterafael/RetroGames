@@ -48,6 +48,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         BuiltInEngineRegistration.register(applicationContext)
+        BuiltInEngineRegistration.register(applicationContext)
         val openedFromUpdateNotification = intent?.action == "OPEN_RETROGAMES_UPDATE"
         CoreCatalogBackgroundSync.scheduleIfConfigured(applicationContext)
         val updateTopic = if (BuildConfig.UPDATE_CHANNEL == "test") "retrogames-test" else "retrogames-public"
