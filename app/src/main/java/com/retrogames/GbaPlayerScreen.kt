@@ -50,6 +50,7 @@ fun GbaPlayerScreen(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    var isForeground by remember { mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
     val core = remember { GbaNative() }
     val lock = remember { Any() }
     var sessionAcquired by remember { mutableStateOf(false) }
@@ -88,7 +89,14 @@ fun GbaPlayerScreen(
             error = "Já existe uma sessão GBA ativa. Feche a partida atual antes de abrir outra."
         }
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE) saveBatteryNow()
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> isForeground = true
+                Lifecycle.Event.ON_PAUSE -> {
+                    isForeground = false
+                    saveBatteryNow()
+                }
+                else -> Unit
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
@@ -107,8 +115,8 @@ fun GbaPlayerScreen(
         }
     }
 
-    LaunchedEffect(ready) {
-        if (ready) {
+    LaunchedEffect(ready, isForeground) {
+        if (ready && isForeground) {
             while (true) {
                 delay(15_000)
                 saveBatteryNow()
@@ -205,21 +213,13 @@ fun GbaPlayerScreen(
         if (!loaded) error = "O núcleo mGBA não conseguiu carregar esta ROM."
     }
 
-    LaunchedEffect(ready, audioTrack) {
-        if (ready) {
+    LaunchedEffect(ready, isForeground) {
+        if (ready && isForeground) {
             while (true) {
-                val track = audioTrack
                 val copied = withContext(Dispatchers.Default) {
                     synchronized(lock) {
                         core.nativeRunFrame()
-                        val frameCopied = core.nativeCopyFrame(pixels)
-                        if (frameCopied) {
-                            val sampleCount = core.nativeReadAudio(audioSamples)
-                            if (sampleCount > 0 && track?.state == AudioTrack.STATE_INITIALIZED) {
-                                track.write(audioSamples, 0, sampleCount, AudioTrack.WRITE_BLOCKING)
-                            }
-                        }
-                        frameCopied
+                        core.nativeCopyFrame(pixels)
                     }
                 }
                 if (copied) {
@@ -227,6 +227,25 @@ fun GbaPlayerScreen(
                     frameVersion++
                 }
                 delay(16)
+            }
+        }
+    }
+
+
+    // A leitura/escrita de áudio roda separada do loop de vídeo para que um buffer
+    // cheio do AudioTrack não bloqueie a emulação nem a captura de frames.
+    LaunchedEffect(ready, isForeground, audioTrack) {
+        if (ready && isForeground) {
+            while (true) {
+                val sampleCount = withContext(Dispatchers.Default) {
+                    synchronized(lock) { core.nativeReadAudio(audioSamples) }
+                }
+                val track = audioTrack
+                if (sampleCount > 0 && track?.state == AudioTrack.STATE_INITIALIZED) {
+                    track.write(audioSamples, 0, sampleCount, AudioTrack.WRITE_BLOCKING)
+                } else {
+                    delay(4)
+                }
             }
         }
     }
