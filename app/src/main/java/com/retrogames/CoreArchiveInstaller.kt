@@ -141,7 +141,6 @@ object CoreArchiveInstaller {
     private fun normalize(path: String, directory: Boolean): String? {
         val value = if (directory) path.trimEnd('/') else path
         if (value.isBlank() || value.length > 512 || value.startsWith('/') ||
-        if (value.isBlank() || value.length > 512 || value.startsWith('/') ||
             value.startsWith("\\") || value.contains("\\") || value.contains('\u0000')
         ) return null
         ) return null
