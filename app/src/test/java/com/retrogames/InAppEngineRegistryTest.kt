@@ -81,4 +81,38 @@ class InAppEngineRegistryTest {
             FakeEngine("unlicensed", setOf(RetroPlatform.GAME_BOY), licenseName = " ")
         )
     }
+    @Test(expected = IllegalArgumentException::class)
+    fun conflictingPlatformRegistrationIsRejected() {
+        InAppEngineRegistry.register(FakeEngine("engine-one", setOf(RetroPlatform.GAME_BOY)))
+        InAppEngineRegistry.register(FakeEngine("engine-two", setOf(RetroPlatform.GAME_BOY)))
+    }
+
+    @Test
+    fun rejectedConflictKeepsOriginalEngineSelected() {
+        val original = FakeEngine("engine-one", setOf(RetroPlatform.GAME_BOY))
+        InAppEngineRegistry.register(original)
+        runCatching {
+            InAppEngineRegistry.register(FakeEngine("engine-two", setOf(RetroPlatform.GAME_BOY)))
+        }
+        assertSame(original, InAppEngineRegistry.engineFor(RetroPlatform.GAME_BOY))
+    }
+
+    @Test
+    fun sameEngineIdCanBeUpdatedWithoutCreatingAConflict() {
+        val original = FakeEngine("sameboy", setOf(RetroPlatform.GAME_BOY))
+        val replacement = FakeEngine(
+            "sameboy",
+            setOf(RetroPlatform.GAME_BOY, RetroPlatform.GAME_BOY_COLOR)
+        )
+        InAppEngineRegistry.register(original)
+        InAppEngineRegistry.register(replacement)
+        assertSame(replacement, InAppEngineRegistry.engineFor(RetroPlatform.GAME_BOY_COLOR))
+        assertEquals(1, InAppEngineRegistry.registeredEngines().size)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun engineWithoutPlatformsIsRejected() {
+        InAppEngineRegistry.register(FakeEngine("empty", emptySet()))
+    }
+
 }
