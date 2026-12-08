@@ -28,6 +28,60 @@ class CoreArchivePolicyTest {
         assertTrue(CoreArchivePolicy.inspect(zip("folder\\\\core.so" to byteArrayOf(1))) is CoreArchiveInspection.Rejected)
     }
 
+
+    @Test
+    fun rejectsDuplicatePaths() {
+        val bytes = ByteArrayOutputStream()
+        ZipOutputStream(bytes).use { output ->
+            listOf(byteArrayOf(1), byteArrayOf(2)).forEach { content ->
+                output.putNextEntry(ZipEntry("arm64-v8a/libcore.so"))
+                output.write(content)
+                output.closeEntry()
+            }
+        }
+        assertTrue(
+            CoreArchivePolicy.inspect(ByteArrayInputStream(bytes.toByteArray())) is
+                CoreArchiveInspection.Rejected
+        )
+    }
+
+    @Test
+    fun rejectsArchiveWithoutFiles() {
+        val bytes = ByteArrayOutputStream()
+        ZipOutputStream(bytes).use { output ->
+            output.putNextEntry(ZipEntry("empty/"))
+            output.closeEntry()
+        }
+        assertTrue(
+            CoreArchivePolicy.inspect(ByteArrayInputStream(bytes.toByteArray())) is
+                CoreArchiveInspection.Rejected
+        )
+    }
+
+    @Test
+    fun rejectsTooManyEntries() {
+        val bytes = ByteArrayOutputStream()
+        ZipOutputStream(bytes).use { output ->
+            repeat(CoreArchivePolicy.MAX_ENTRIES + 1) { index ->
+                output.putNextEntry(ZipEntry("file-$index.bin"))
+                output.write(1)
+                output.closeEntry()
+            }
+        }
+        assertTrue(
+            CoreArchivePolicy.inspect(ByteArrayInputStream(bytes.toByteArray())) is
+                CoreArchiveInspection.Rejected
+        )
+    }
+
+    @Test
+    fun rejectsCorruptedZip() {
+        assertTrue(
+            CoreArchivePolicy.inspect(ByteArrayInputStream(byteArrayOf(1, 2, 3, 4))) is
+                CoreArchiveInspection.Rejected
+        )
+    }
+
     private fun zip(vararg files: Pair<String, ByteArray>): ByteArrayInputStream {
         val bytes = ByteArrayOutputStream()
         ZipOutputStream(bytes).use { output ->
