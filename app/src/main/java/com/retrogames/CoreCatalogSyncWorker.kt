@@ -43,7 +43,8 @@ class CoreCatalogSyncWorker(
                     )) {
                         is CoreArchiveInstallResult.Installed,
                         is CoreArchiveInstallResult.InstalledSaf,
-                        is CoreArchiveInstallResult.Rejected -> Unit
+                        CoreArchiveInstallResult.AlreadyInstalled -> Unit
+                        is CoreArchiveInstallResult.Rejected -> return Result.failure()
                         is CoreArchiveInstallResult.Failed -> return Result.retry()
                     }
                 }
