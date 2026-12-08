@@ -61,6 +61,7 @@ fun SameBoyPlayerScreen(
     val context = LocalContext.current
     val core = remember { SameBoyNative() }
     val lock = remember { Any() }
+    var sessionAcquired by remember { mutableStateOf(false) }
     var ready by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -103,6 +104,12 @@ fun SameBoyPlayerScreen(
     }
 
     DisposableEffect(core, lifecycleOwner) {
+        val ownsSession = NativePlayerSessionCoordinator.acquire("sameboy", core)
+        sessionAcquired = ownsSession
+        if (!ownsSession) {
+            loading = false
+            error = "Já existe uma sessão Game Boy ativa. Feche a partida atual antes de abrir outra."
+        }
         fun saveBattery() {
             val rom = latestRomBytes ?: return
             val bytes = synchronized(lock) { if (latestReady) core.nativeGetBatterySave() else null }
@@ -119,7 +126,10 @@ fun SameBoyPlayerScreen(
         onDispose {
             lifecycleOwner?.lifecycle?.removeObserver(observer)
             saveBattery()
-            synchronized(lock) { core.nativeClose() }
+            if (ownsSession) {
+                synchronized(lock) { core.nativeClose() }
+                NativePlayerSessionCoordinator.release("sameboy", core)
+            }
         }
     }
 
@@ -138,7 +148,8 @@ fun SameBoyPlayerScreen(
         )
     }
 
-    LaunchedEffect(gameUri) {
+    LaunchedEffect(gameUri, sessionAcquired) {
+        if (!sessionAcquired) return@LaunchedEffect
         loading = true
         error = null
         val romResult = withContext(Dispatchers.IO) {
