@@ -24,15 +24,27 @@ class CoreCatalogSyncWorker(
         return when (val result = discovery.discover(CoreCatalogRuntimeConfig.ENDPOINT)) {
             is CoreCatalogDiscoveryResult.Available -> {
                 for (manifest in result.catalog.packages) {
-                    when (CorePackageDownloader.downloadAndStore(
+                    val stored = CorePackageDownloader.downloadAndStore(
                         context = applicationContext,
                         manifest = manifest,
                         allowedHosts = CoreCatalogRuntimeConfig.ALLOWED_HOSTS
-                    )) {
-                        is CorePackageStoreResult.Stored,
-                        is CorePackageStoreResult.AlreadyStored,
-                        is CorePackageStoreResult.Rejected -> Unit
+                    )
+                    val archiveName = when (stored) {
+                        is CorePackageStoreResult.Stored -> stored.fileName
+                        is CorePackageStoreResult.AlreadyStored -> stored.fileName
+                        is CorePackageStoreResult.Rejected -> continue
                         is CorePackageStoreResult.Failed -> return Result.retry()
+                    }
+
+                    when (CoreArchiveInstaller.installStored(
+                        context = applicationContext,
+                        archiveName = archiveName,
+                        manifest = manifest
+                    )) {
+                        is CoreArchiveInstallResult.Installed,
+                        is CoreArchiveInstallResult.InstalledSaf,
+                        is CoreArchiveInstallResult.Rejected -> Unit
+                        is CoreArchiveInstallResult.Failed -> return Result.retry()
                     }
                 }
                 applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
