@@ -32,7 +32,7 @@ class CoreCatalogSyncWorker(
                     val archiveName = when (stored) {
                         is CorePackageStoreResult.Stored -> stored.fileName
                         is CorePackageStoreResult.AlreadyStored -> stored.fileName
-                        is CorePackageStoreResult.Rejected -> continue
+                        is CorePackageStoreResult.Rejected -> return Result.failure()
                         is CorePackageStoreResult.Failed -> return Result.retry()
                     }
 
