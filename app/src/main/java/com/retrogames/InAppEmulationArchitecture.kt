@@ -114,6 +114,8 @@ interface InAppEmulationEngine {
 }
 
 sealed interface EngineLaunchResult {
+    /** A tela Compose correspondente deve assumir a sessão de jogo. */
+    data object RequiresPlayerRoute : EngineLaunchResult
     data object Started : EngineLaunchResult
     data class NotReady(val reason: String) : EngineLaunchResult
     data class Failed(val reason: String) : EngineLaunchResult
