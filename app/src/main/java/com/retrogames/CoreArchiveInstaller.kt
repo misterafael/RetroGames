@@ -295,6 +295,8 @@ object CoreArchiveInstaller {
                     } else if (child.isFile) {
                         val targetFile = target.createFile("application/octet-stream", name)
                             ?: error("Não foi possível publicar um arquivo.")
+                        val expectedDigest = digestDocument(context, child)
+                            ?: error("Não foi possível verificar o arquivo temporário.")
                         val input = context.contentResolver.openInputStream(child.uri)
                             ?: error("Não foi possível ler um arquivo temporário.")
                         val output = context.contentResolver.openOutputStream(targetFile.uri)
@@ -302,8 +304,10 @@ object CoreArchiveInstaller {
                         input.use { sourceStream ->
                             output.use { targetStream -> sourceStream.copyTo(targetStream) }
                         }
-                        if (targetFile.length() != child.length()) {
-                            error("A verificação do arquivo publicado falhou.")
+                        val actualDigest = digestDocument(context, targetFile)
+                            ?: error("Não foi possível verificar o arquivo publicado.")
+                        if (actualDigest != expectedDigest || targetFile.length() != child.length()) {
+                            error("A verificação SHA-256 do arquivo publicado falhou.")
                         }
                         copiedFiles++
                     }
@@ -317,6 +321,24 @@ object CoreArchiveInstaller {
             null
         }
     }
+
+    private fun digestDocument(
+        context: Context,
+        document: androidx.documentfile.provider.DocumentFile
+    ): String? = runCatching {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val input = context.contentResolver.openInputStream(document.uri)
+            ?: error("Não foi possível abrir o arquivo para verificação.")
+        input.use { stream ->
+            val buffer = ByteArray(32 * 1024)
+            while (true) {
+                val count = stream.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        digest.digest().joinToString("") { "%02x".format(it) }
+    }.getOrNull()
 
     private fun deleteSafTree(document: androidx.documentfile.provider.DocumentFile) {
         runCatching {
