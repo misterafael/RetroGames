@@ -28,6 +28,21 @@ data class CoreDescriptor(
 ) {
     fun supportsDevice(abis: Set<String>): Boolean =
         supportedAbis.any { it in abis }
+
+    /**
+     * Um núcleo só aparece como disponível quando o binário está no APK,
+     * a ABI é compatível e existe um motor registrado e pronto para executá-lo.
+     * Estar listado no catálogo, isoladamente, nunca significa que é jogável.
+     */
+    fun isRuntimeAvailable(
+        deviceAbis: Set<String>,
+        registeredEngineIds: Set<String>,
+        engineReady: Boolean
+    ): Boolean =
+        delivery == CoreDelivery.BUNDLED_IN_APP &&
+            supportsDevice(deviceAbis) &&
+            id in registeredEngineIds &&
+            engineReady
 }
 
 data class CoreDiscoveryResult(
@@ -106,15 +121,21 @@ object AutomaticCoreCatalog {
         deviceAbis: Set<String> = Build.SUPPORTED_ABIS.toSet()
     ): CoreDiscoveryResult {
         val matching = entries.filter { platform in it.platforms }
-        val compatible = matching.filter {
-            it.supportsDevice(deviceAbis) && it.delivery == CoreDelivery.BUNDLED_IN_APP
+        val engineStatus = InAppEngineRegistry.statusFor(context, platform)
+        val registeredIds = engineStatus.engineId?.let(::setOf).orEmpty()
+        val compatible = matching.filter { descriptor ->
+            descriptor.isRuntimeAvailable(
+                deviceAbis = deviceAbis,
+                registeredEngineIds = registeredIds,
+                engineReady = engineStatus.readiness.ready
+            )
         }
         val unavailable = matching.filter { it !in compatible }
         return CoreDiscoveryResult(
             platform = platform,
             compatible = compatible,
             unavailable = unavailable,
-            registeredEngine = InAppEngineRegistry.statusFor(context, platform)
+            registeredEngine = engineStatus
         )
     }
 }
