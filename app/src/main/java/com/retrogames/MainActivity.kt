@@ -110,7 +110,7 @@ private fun RetroGamesApp() {
         }
     } else if (selectedGameForPlayer != null) {
         val game = selectedGameForPlayer!!
-        val route = InAppPlayerRouteResolver.resolve(game.name, selectedPlatformId)
+        val route = InAppPlayerRouteResolver.resolve(context, game.name, selectedPlatformId)
         when (route) {
             InAppPlayerRoute.SameBoy -> SameBoyPlayerScreen(
                 gameUri = game.uri, gameName = game.name,
