@@ -74,6 +74,7 @@ fun SameBoyPlayerScreen(
     val latestReady by rememberUpdatedState(ready)
     val latestRomBytes by rememberUpdatedState(romBytesForSave)
     val lifecycleOwner = LocalLifecycleOwner.current
+    var isForeground by remember { mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
     val inputManager = remember(context) {
         context.getSystemService(Context.INPUT_SERVICE) as InputManager
     }
@@ -120,7 +121,14 @@ fun SameBoyPlayerScreen(
             }
         }
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE) saveBattery()
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> isForeground = true
+                Lifecycle.Event.ON_PAUSE -> {
+                    isForeground = false
+                    saveBattery()
+                }
+                else -> Unit
+            }
         }
         lifecycleOwner?.lifecycle?.addObserver(observer)
         onDispose {
@@ -208,8 +216,8 @@ fun SameBoyPlayerScreen(
         if (!loaded) error = "O núcleo não conseguiu carregar este arquivo. Verifique se a ROM é GB ou GBC válida."
     }
 
-    LaunchedEffect(ready) {
-        if (ready) {
+    LaunchedEffect(ready, isForeground) {
+        if (ready && isForeground) {
             val sampleRate = 44100
             val minBuffer = AudioTrack.getMinBufferSize(
                 sampleRate, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT
@@ -225,7 +233,7 @@ fun SameBoyPlayerScreen(
             try {
                 track.play()
                 while (true) {
-                    val audio = core.nativeReadAudio(2048)
+                    val audio = synchronized(lock) { core.nativeReadAudio(2048) }
                     if (audio != null && audio.isNotEmpty()) {
                         track.write(audio, 0, audio.size, AudioTrack.WRITE_BLOCKING)
                     } else {
@@ -240,8 +248,8 @@ fun SameBoyPlayerScreen(
         }
     }
 
-    LaunchedEffect(ready) {
-        if (ready) {
+    LaunchedEffect(ready, isForeground) {
+        if (ready && isForeground) {
             while (true) {
                 val copied = withContext(Dispatchers.Default) {
                     synchronized(lock) {
