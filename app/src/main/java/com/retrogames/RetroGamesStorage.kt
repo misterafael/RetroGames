@@ -66,6 +66,7 @@ object RetroGamesStorage {
     fun savesTreeUri(context: Context): Uri? = storedTreeUri(context, "saves_location")
     fun coresTreeUri(context: Context): Uri? = storedTreeUri(context, "core_location")
     fun emulatorsTreeUri(context: Context): Uri? = storedTreeUri(context, "emulators_location")
+    fun emulatorsDirectory(context: Context): DocumentFile? = categoryDirectory(context, "emulators_location")
     fun configurationsTreeUri(context: Context): Uri? = storedTreeUri(context, "config_location")
     fun auxiliaryFilesTreeUri(context: Context): Uri? = storedTreeUri(context, "auxiliary_location")
 
