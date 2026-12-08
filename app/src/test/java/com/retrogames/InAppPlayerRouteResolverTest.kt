@@ -9,6 +9,7 @@ import org.junit.Test
 
 class InAppPlayerRouteResolverTest {
     private val context: Context = android.content.ContextWrapper(null)
+    private val testAbis = setOf("arm64-v8a")
 
     @Before
     fun registerTestEngines() {
@@ -25,39 +26,34 @@ class InAppPlayerRouteResolverTest {
         InAppEngineRegistry.clearForTests()
     }
 
+    private fun resolve(fileName: String, selectedPlatformId: String? = null) =
+        InAppPlayerRouteResolver.resolve(context, fileName, selectedPlatformId, testAbis)
+
     @Test
     fun routesGameBoyAndColorToSameBoyWhenRuntimeIsReady() {
-        assertEquals(InAppPlayerRoute.SameBoy, InAppPlayerRouteResolver.resolve(context, "game.gb"))
-        assertEquals(InAppPlayerRoute.SameBoy, InAppPlayerRouteResolver.resolve(context, "game.gbc"))
+        assertEquals(InAppPlayerRoute.SameBoy, resolve("game.gb"))
+        assertEquals(InAppPlayerRoute.SameBoy, resolve("game.gbc"))
     }
 
     @Test
     fun routesAdvanceToMgbaPlayerWhenRuntimeIsReady() {
-        assertEquals(InAppPlayerRoute.Gba, InAppPlayerRouteResolver.resolve(context, "game.gba"))
+        assertEquals(InAppPlayerRoute.Gba, resolve("game.gba"))
     }
 
     @Test
     fun ambiguousDiskImageRequiresPlatformSelection() {
-        val route = InAppPlayerRouteResolver.resolve(context, "disc.iso")
-        assertTrue(route is InAppPlayerRoute.ChoosePlatform)
+        assertTrue(resolve("disc.iso") is InAppPlayerRoute.ChoosePlatform)
     }
 
     @Test
     fun selectedPlatformMustMatchFileCandidates() {
-        val valid = InAppPlayerRouteResolver.resolve(context, "game.gb", RetroPlatform.GAME_BOY.id)
-        assertEquals(InAppPlayerRoute.SameBoy, valid)
-
-        val invalid = InAppPlayerRouteResolver.resolve(context, "game.gb", RetroPlatform.PLAYSTATION_1.id)
-        assertTrue(invalid is InAppPlayerRoute.ChoosePlatform)
+        assertEquals(InAppPlayerRoute.SameBoy, resolve("game.gb", RetroPlatform.GAME_BOY.id))
+        assertTrue(resolve("game.gb", RetroPlatform.PLAYSTATION_1.id) is InAppPlayerRoute.ChoosePlatform)
     }
 
     @Test
     fun unsupportedPlatformDoesNotLaunchAnotherEmulator() {
-        val route = InAppPlayerRouteResolver.resolve(
-            context,
-            "game.chd",
-            RetroPlatform.PLAYSTATION_1.id
-        )
+        val route = resolve("game.chd", RetroPlatform.PLAYSTATION_1.id)
         assertTrue(route is InAppPlayerRoute.Unsupported)
         assertEquals(RetroPlatform.PLAYSTATION_1, (route as InAppPlayerRoute.Unsupported).platform)
     }
@@ -70,14 +66,12 @@ class InAppPlayerRouteResolverTest {
             setOf(RetroPlatform.GAME_BOY, RetroPlatform.GAME_BOY_COLOR),
             ready = false
         ))
-
-        val route = InAppPlayerRouteResolver.resolve(context, "game.gb")
-        assertTrue(route is InAppPlayerRoute.Unsupported)
+        assertTrue(resolve("game.gb") is InAppPlayerRoute.Unsupported)
     }
 
     @Test
     fun unknownExtensionIsUnsupported() {
-        assertTrue(InAppPlayerRouteResolver.resolve(context, "game.unknown") is InAppPlayerRoute.Unsupported)
+        assertTrue(resolve("game.unknown") is InAppPlayerRoute.Unsupported)
     }
 
     private class TestEngine(
