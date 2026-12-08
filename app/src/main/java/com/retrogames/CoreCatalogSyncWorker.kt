@@ -23,12 +23,6 @@ class CoreCatalogSyncWorker(
 
         return when (val result = discovery.discover(CoreCatalogRuntimeConfig.ENDPOINT)) {
             is CoreCatalogDiscoveryResult.Available -> {
-                applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
-                    .edit()
-                    .putLong(KEY_LAST_CATALOG_VERSION, result.catalog.catalogVersion)
-                    .putLong(KEY_LAST_SUCCESS_EPOCH_SECONDS, System.currentTimeMillis() / 1_000L)
-                    .apply()
-
                 for (manifest in result.catalog.packages) {
                     when (CorePackageDownloader.downloadAndStore(
                         context = applicationContext,
@@ -41,6 +35,11 @@ class CoreCatalogSyncWorker(
                         is CorePackageStoreResult.Failed -> return Result.retry()
                     }
                 }
+                applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+                    .edit()
+                    .putLong(KEY_LAST_CATALOG_VERSION, result.catalog.catalogVersion)
+                    .putLong(KEY_LAST_SUCCESS_EPOCH_SECONDS, System.currentTimeMillis() / 1_000L)
+                    .apply()
                 Result.success()
             }
             is CoreCatalogDiscoveryResult.Rejected -> Result.success()
