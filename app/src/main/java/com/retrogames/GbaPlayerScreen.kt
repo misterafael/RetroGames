@@ -1,6 +1,9 @@
 package com.retrogames
 
+import android.content.Context
 import android.graphics.Bitmap
+import android.hardware.input.InputManager
+import android.view.InputDevice
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
@@ -49,6 +52,16 @@ fun GbaPlayerScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val inputManager = remember(context) {
+        context.getSystemService(Context.INPUT_SERVICE) as InputManager
+    }
+    fun connectedGamepad(): Boolean = InputDevice.getDeviceIds().any { id ->
+        val device = InputDevice.getDevice(id)
+        device != null && !device.isVirtual &&
+            ((device.sources and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
+             (device.sources and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK)
+    }
+    var hasPhysicalController by remember { mutableStateOf(connectedGamepad()) }
     val lifecycleOwner = LocalLifecycleOwner.current
     var isForeground by remember { mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
     val core = remember { GbaNative() }
@@ -63,6 +76,23 @@ fun GbaPlayerScreen(
     var ready by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var pressed by remember { mutableStateOf(setOf<Int>()) }
+
+    DisposableEffect(inputManager) {
+        val listener = object : InputManager.InputDeviceListener {
+            override fun onInputDeviceAdded(deviceId: Int) {
+                hasPhysicalController = connectedGamepad()
+            }
+            override fun onInputDeviceRemoved(deviceId: Int) {
+                hasPhysicalController = connectedGamepad()
+            }
+            override fun onInputDeviceChanged(deviceId: Int) {
+                hasPhysicalController = connectedGamepad()
+            }
+        }
+        inputManager.registerInputDeviceListener(listener, null)
+        hasPhysicalController = connectedGamepad()
+        onDispose { inputManager.unregisterInputDeviceListener(listener) }
+    }
     var romBytesForSave by remember { mutableStateOf<ByteArray?>(null) }
     var showSavePrompt by remember { mutableStateOf(false) }
     var saveDecision by remember { mutableStateOf<Boolean?>(null) }
@@ -317,7 +347,10 @@ fun GbaPlayerScreen(
                     }
                 }
             }
-            if (ready) {
+            if (ready && hasPhysicalController) {
+                Text("Controle físico conectado", color = gbaAccent, fontSize = 12.sp)
+            }
+            if (ready && !hasPhysicalController) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         GbaKey("▲", GbaNative.BUTTON_UP, ::setButton)
@@ -341,7 +374,7 @@ fun GbaPlayerScreen(
                     Spacer(Modifier.width(8.dp))
                     GbaKey("R", GbaNative.BUTTON_R, ::setButton)
                 }
-                Text("Controles na tela e teclado/controle físico básico", color = Color(0xFFADB7CB), fontSize = 11.sp)
+                Text("Controles virtuais", color = Color(0xFFADB7CB), fontSize = 11.sp)
             }
         }
     }
