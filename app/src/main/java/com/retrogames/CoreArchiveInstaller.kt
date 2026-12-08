@@ -251,16 +251,73 @@ object CoreArchiveInstaller {
                 }
             }
             if (countFiles == 0) throw IllegalStateException("O pacote não contém arquivos.")
-            if (!staging.renameTo(finalName)) {
-                throw IllegalStateException("Não foi possível publicar a instalação no armazenamento escolhido.")
-            }
-            val published = folder.findFile(finalName)
-                ?: throw IllegalStateException("A pasta instalada não foi localizada.")
+            val published = publishSafDirectory(context, folder, staging, finalName)
+                ?: throw IllegalStateException("Não foi possível publicar a instalação no armazenamento escolhido.")
             CoreArchiveInstallResult.InstalledSaf(published.uri.toString(), countFiles)
         } catch (error: Exception) {
             CoreArchiveInstallResult.Failed(error.message ?: "Falha ao instalar o pacote.")
         } finally {
-            if (staging.exists()) staging.delete()
+            deleteSafTree(staging)
+        }
+    }
+
+    /**
+     * Alguns DocumentProvider não suportam renameTo de diretórios. Tenta o rename
+     * atômico primeiro; se não estiver disponível, copia a árvore validada para
+     * uma pasta final nova e só a considera instalada após conferir a contagem
+     * e o tamanho de todos os arquivos.
+     */
+    private fun publishSafDirectory(
+        context: Context,
+        parent: androidx.documentfile.provider.DocumentFile,
+        staging: androidx.documentfile.provider.DocumentFile,
+        finalName: String
+    ): androidx.documentfile.provider.DocumentFile? {
+        if (parent.findFile(finalName) != null) return null
+        if (staging.renameTo(finalName)) {
+            return parent.findFile(finalName)?.takeIf { it.isDirectory }
+        }
+
+        val destination = parent.createDirectory(finalName) ?: return null
+        return try {
+            var copiedFiles = 0
+            fun copyTree(source: androidx.documentfile.provider.DocumentFile, target: androidx.documentfile.provider.DocumentFile) {
+                source.listFiles().forEach { child ->
+                    val name = child.name ?: error("Item sem nome durante a publicação.")
+                    if (child.isDirectory) {
+                        val targetDir = target.createDirectory(name)
+                            ?: error("Não foi possível publicar uma subpasta.")
+                        copyTree(child, targetDir)
+                    } else if (child.isFile) {
+                        val targetFile = target.createFile("application/octet-stream", name)
+                            ?: error("Não foi possível publicar um arquivo.")
+                        val input = context.contentResolver.openInputStream(child.uri)
+                            ?: error("Não foi possível ler um arquivo temporário.")
+                        val output = context.contentResolver.openOutputStream(targetFile.uri)
+                            ?: error("Não foi possível gravar um arquivo publicado.")
+                        input.use { sourceStream ->
+                            output.use { targetStream -> sourceStream.copyTo(targetStream) }
+                        }
+                        if (targetFile.length() != child.length()) {
+                            error("A verificação do arquivo publicado falhou.")
+                        }
+                        copiedFiles++
+                    }
+                }
+            }
+            copyTree(staging, destination)
+            if (copiedFiles == 0) error("A instalação publicada está vazia.")
+            destination
+        } catch (_: Exception) {
+            deleteSafTree(destination)
+            null
+        }
+    }
+
+    private fun deleteSafTree(document: androidx.documentfile.provider.DocumentFile) {
+        runCatching {
+            if (document.isDirectory) document.listFiles().forEach(::deleteSafTree)
+            document.delete()
         }
     }
 
