@@ -25,6 +25,22 @@ class GbaControllerAxisMapperTest {
     }
 
     @Test
+    fun analogTriggersMapToShoulderButtons() {
+        assertEquals(
+            setOf(GbaNative.BUTTON_L, GbaNative.BUTTON_R),
+            GbaControllerAxisMapper.buttons(leftTrigger = 0.8f, rightTrigger = 0.9f)
+        )
+    }
+
+    @Test
+    fun ignoresUnpressedTriggers() {
+        assertEquals(
+            emptySet<Int>(),
+            GbaControllerAxisMapper.buttons(leftTrigger = 0.2f, rightTrigger = 0.3f)
+        )
+    }
+
+    @Test
     fun digitalHatOverridesSmallerStickMovement() {
         assertEquals(
             setOf(GbaNative.BUTTON_RIGHT, GbaNative.BUTTON_DOWN),
