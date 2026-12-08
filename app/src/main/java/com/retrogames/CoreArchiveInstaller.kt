@@ -191,8 +191,8 @@ object CoreArchiveInstaller {
 
         val safeVersion = manifest.version.replace(Regex("[^A-Za-z0-9._-]"), "_")
         val finalName = "${manifest.coreId}-${safeVersion}"
-        if (folder.findFile(finalName) != null) {
-            return CoreArchiveInstallResult.Rejected("Esta versão do núcleo já está instalada.")
+        if (folder.findFile(finalName)?.isDirectory == true) {
+            return CoreArchiveInstallResult.AlreadyInstalled
         }
         val stagingName = ".staging-${finalName}-${System.nanoTime()}"
         val staging = folder.createDirectory(stagingName)
