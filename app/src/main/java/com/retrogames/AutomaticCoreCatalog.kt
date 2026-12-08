@@ -118,7 +118,7 @@ object AutomaticCoreCatalog {
     fun discover(
         context: android.content.Context,
         platform: RetroPlatform,
-        deviceAbis: Set<String> = Build.SUPPORTED_ABIS.toSet()
+        deviceAbis: Set<String> = Build.SUPPORTED_ABIS?.toSet().orEmpty()
     ): CoreDiscoveryResult {
         val matching = entries.filter { platform in it.platforms }
         val engineStatus = InAppEngineRegistry.statusFor(context, platform)
