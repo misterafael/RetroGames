@@ -197,6 +197,7 @@ object CoreArchiveInstaller {
         val staging = folder.createDirectory(stagingName)
             ?: return CoreArchiveInstallResult.Failed("Não foi possível criar a pasta temporária.")
 
+        var installationPublished = false
         return try {
             var countFiles = 0
             var expanded = 0L
@@ -253,11 +254,14 @@ object CoreArchiveInstaller {
             if (countFiles == 0) throw IllegalStateException("O pacote não contém arquivos.")
             val published = publishSafDirectory(context, folder, staging, finalName)
                 ?: throw IllegalStateException("Não foi possível publicar a instalação no armazenamento escolhido.")
+            installationPublished = true
             CoreArchiveInstallResult.InstalledSaf(published.uri.toString(), countFiles)
         } catch (error: Exception) {
             CoreArchiveInstallResult.Failed(error.message ?: "Falha ao instalar o pacote.")
         } finally {
-            deleteSafTree(staging)
+            // Após renameTo, alguns DocumentProvider atualizam o URI do objeto
+            // staging para o diretório final. Nunca apagar esse objeto em sucesso.
+            if (!installationPublished) deleteSafTree(staging)
         }
     }
 
