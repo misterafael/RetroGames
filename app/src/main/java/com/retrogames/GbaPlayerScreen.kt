@@ -52,6 +52,7 @@ fun GbaPlayerScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val core = remember { GbaNative() }
     val lock = remember { Any() }
+    var sessionAcquired by remember { mutableStateOf(false) }
     val pixels = remember { IntArray(240 * 160) }
     val audioSamples = remember { ShortArray(4096) }
     var audioTrack by remember { mutableStateOf<AudioTrack?>(null) }
@@ -80,6 +81,12 @@ fun GbaPlayerScreen(
     }
 
     DisposableEffect(core, lifecycleOwner) {
+        val ownsSession = NativePlayerSessionCoordinator.acquire("mgba", core)
+        sessionAcquired = ownsSession
+        if (!ownsSession) {
+            loading = false
+            error = "Já existe uma sessão GBA ativa. Feche a partida atual antes de abrir outra."
+        }
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE) saveBatteryNow()
         }
@@ -93,7 +100,10 @@ fun GbaPlayerScreen(
                 runCatching { track.stop() }
                 track.release()
             }
-            synchronized(lock) { core.nativeClose() }
+            if (ownsSession) {
+                synchronized(lock) { core.nativeClose() }
+                NativePlayerSessionCoordinator.release("mgba", core)
+            }
         }
     }
 
@@ -121,7 +131,8 @@ fun GbaPlayerScreen(
         )
     }
 
-    LaunchedEffect(gameUri) {
+    LaunchedEffect(gameUri, sessionAcquired) {
+        if (!sessionAcquired) return@LaunchedEffect
         val romResult = withContext(Dispatchers.IO) {
             runCatching {
                 context.contentResolver.openInputStream(gameUri)?.use { input ->
