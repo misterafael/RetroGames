@@ -16,6 +16,7 @@ import java.util.zip.ZipInputStream
  */
 sealed interface CoreArchiveInstallResult {
     data class Installed(val directory: File, val files: Int) : CoreArchiveInstallResult
+    data class InstalledSaf(val directoryUri: String, val files: Int) : CoreArchiveInstallResult
     data class Rejected(val reason: String) : CoreArchiveInstallResult
     data class Failed(val reason: String) : CoreArchiveInstallResult
 }
@@ -121,6 +122,146 @@ object CoreArchiveInstaller {
             CoreArchiveInstallResult.Failed(error.message ?: "Falha ao instalar o pacote.")
         } finally {
             if (staging.exists()) staging.deleteRecursively()
+        }
+    }
+
+
+    /**
+     * Instala um pacote já armazenado em Emuladores, preservando o destino SAF
+     * selecionado pelo usuário. A instalação fica em staging e só é publicada
+     * após a extração completa. Nenhum binário é carregado ou executado.
+     */
+    fun installStored(
+        context: Context,
+        archiveName: String,
+        manifest: CorePackageManifest
+    ): CoreArchiveInstallResult {
+        val validation = CorePackagePolicy.validateManifest(
+            manifest,
+            android.os.Build.SUPPORTED_ABIS.toSet()
+        )
+        if (validation !is CorePackageValidation.Valid) {
+            return CoreArchiveInstallResult.Rejected(
+                (validation as CorePackageValidation.Rejected).reason
+            )
+        }
+        if (archiveName != "${manifest.coreId}-${manifest.version.replace(Regex("[^A-Za-z0-9._-]"), "_")}-${manifest.sha256.lowercase()}.zip") {
+            return CoreArchiveInstallResult.Rejected("Nome do pacote não corresponde ao manifesto.")
+        }
+
+        val folder = RetroGamesStorage.emulatorsTreeUri(context)
+            ?.let { androidx.documentfile.provider.DocumentFile.fromTreeUri(context, it) }
+        if (folder == null) {
+            val file = RetroGamesStorage.internalEmulatorsDirectory(context)?.let { File(it, archiveName) }
+                ?: return CoreArchiveInstallResult.Failed("Pasta de emuladores indisponível.")
+            return install(context, file, manifest)
+        }
+
+        val archive = folder.findFile(archiveName)
+            ?: return CoreArchiveInstallResult.Failed("Pacote não encontrado na pasta escolhida.")
+        if (!archive.isFile || archive.length() != manifest.sizeBytes) {
+            return CoreArchiveInstallResult.Rejected("Tamanho do pacote não corresponde ao manifesto.")
+        }
+        val resolver = context.contentResolver
+        val inputForHash = resolver.openInputStream(archive.uri)
+            ?: return CoreArchiveInstallResult.Failed("Não foi possível ler o pacote.")
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        val hashOk = runCatching {
+            inputForHash.use { input ->
+                val buffer = ByteArray(32 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
+            }
+            digest.digest().joinToString("") { "%02x".format(it) }
+                .equals(manifest.sha256, ignoreCase = true)
+        }.getOrDefault(false)
+        if (!hashOk) return CoreArchiveInstallResult.Rejected("A verificação SHA-256 do pacote falhou.")
+
+        val inspectionInput = resolver.openInputStream(archive.uri)
+            ?: return CoreArchiveInstallResult.Failed("Não foi possível inspecionar o pacote.")
+        val inspection = CoreArchivePolicy.inspect(inspectionInput)
+        if (inspection !is CoreArchiveInspection.Accepted) {
+            return CoreArchiveInstallResult.Rejected(
+                (inspection as CoreArchiveInspection.Rejected).reason
+            )
+        }
+
+        val safeVersion = manifest.version.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val finalName = "${manifest.coreId}-${safeVersion}"
+        if (folder.findFile(finalName) != null) {
+            return CoreArchiveInstallResult.Rejected("Esta versão do núcleo já está instalada.")
+        }
+        val stagingName = ".staging-${finalName}-${System.nanoTime()}"
+        val staging = folder.createDirectory(stagingName)
+            ?: return CoreArchiveInstallResult.Failed("Não foi possível criar a pasta temporária.")
+
+        return try {
+            var countFiles = 0
+            var expanded = 0L
+            val zipInput = resolver.openInputStream(archive.uri)
+                ?: throw IllegalStateException("Não foi possível abrir o pacote.")
+            java.util.zip.ZipInputStream(zipInput).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    val normalized = normalize(entry.name, entry.isDirectory)
+                        ?: throw IllegalStateException("Caminho inseguro no pacote.")
+                    val parts = normalized.split('/')
+                    var parent = staging
+                    for (part in parts.dropLast(if (entry.isDirectory) 0 else 1)) {
+                        parent = parent.findFile(part)?.takeIf { it.isDirectory }
+                            ?: parent.createDirectory(part)
+                            ?: throw IllegalStateException("Não foi possível criar uma pasta.")
+                    }
+                    if (entry.isDirectory) {
+                        if (parent.findFile(parts.last()) == null &&
+                            parent.createDirectory(parts.last()) == null
+                        ) throw IllegalStateException("Não foi possível criar uma pasta.")
+                    } else {
+                        val name = parts.last()
+                        if (parent.findFile(name) != null) {
+                            throw IllegalStateException("O pacote contém arquivo duplicado.")
+                        }
+                        val outputFile = parent.createFile("application/octet-stream", name)
+                            ?: throw IllegalStateException("Não foi possível criar um arquivo.")
+                        val output = resolver.openOutputStream(outputFile.uri)
+                            ?: throw IllegalStateException("Não foi possível gravar um arquivo.")
+                        output.use { sink ->
+                            val buffer = ByteArray(8192)
+                            var entryBytes = 0L
+                            while (true) {
+                                val n = zip.read(buffer)
+                                if (n < 0) break
+                                entryBytes += n
+                                expanded += n
+                                if (entryBytes > CoreArchivePolicy.MAX_ENTRY_BYTES ||
+                                    expanded > CoreArchivePolicy.MAX_TOTAL_EXPANDED_BYTES
+                                ) throw IllegalStateException("O pacote excede o limite de extração.")
+                                sink.write(buffer, 0, n)
+                            }
+                            sink.flush()
+                            if (entry.size >= 0 && entryBytes != entry.size) {
+                                throw IllegalStateException("O tamanho extraído não confere.")
+                            }
+                        }
+                        countFiles++
+                    }
+                    zip.closeEntry()
+                }
+            }
+            if (countFiles == 0) throw IllegalStateException("O pacote não contém arquivos.")
+            if (!staging.renameTo(finalName)) {
+                throw IllegalStateException("Não foi possível publicar a instalação no armazenamento escolhido.")
+            }
+            val published = folder.findFile(finalName)
+                ?: throw IllegalStateException("A pasta instalada não foi localizada.")
+            CoreArchiveInstallResult.InstalledSaf(published.uri.toString(), countFiles)
+        } catch (error: Exception) {
+            CoreArchiveInstallResult.Failed(error.message ?: "Falha ao instalar o pacote.")
+        } finally {
+            if (staging.exists()) staging.delete()
         }
     }
 
