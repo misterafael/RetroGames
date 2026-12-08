@@ -149,8 +149,7 @@ object CoreArchiveInstaller {
             return CoreArchiveInstallResult.Rejected("Nome do pacote não corresponde ao manifesto.")
         }
 
-        val folder = RetroGamesStorage.emulatorsTreeUri(context)
-            ?.let { androidx.documentfile.provider.DocumentFile.fromTreeUri(context, it) }
+        val folder = RetroGamesStorage.emulatorsDirectory(context)
         if (folder == null) {
             val file = RetroGamesStorage.internalEmulatorsDirectory(context)?.let { File(it, archiveName) }
                 ?: return CoreArchiveInstallResult.Failed("Pasta de emuladores indisponível.")
