@@ -90,6 +90,12 @@ fun GbaPlayerScreen(
             }
             override fun onInputDeviceRemoved(deviceId: Int) {
                 hasPhysicalController = connectedGamepad()
+                physicalKeyButtons = emptySet()
+                analogButtons = emptySet()
+                appliedPhysicalButtons.forEach { button ->
+                    synchronized(lock) { if (ready) core.nativeSetButton(button, false) }
+                }
+                appliedPhysicalButtons = emptySet()
             }
             override fun onInputDeviceChanged(deviceId: Int) {
                 hasPhysicalController = connectedGamepad()
@@ -324,6 +330,11 @@ fun GbaPlayerScreen(
                     y = event.getAxisValue(MotionEvent.AXIS_Y),
                     hatX = event.getAxisValue(MotionEvent.AXIS_HAT_X),
                     hatY = event.getAxisValue(MotionEvent.AXIS_HAT_Y)
+                ) + GbaControllerAxisMapper.buttons(
+                    leftTrigger = event.getAxisValue(MotionEvent.AXIS_LTRIGGER),
+                    rightTrigger = event.getAxisValue(MotionEvent.AXIS_RTRIGGER),
+                    brake = event.getAxisValue(MotionEvent.AXIS_BRAKE),
+                    gas = event.getAxisValue(MotionEvent.AXIS_GAS)
                 )
                 applyPhysicalButtons(physicalKeyButtons, analogButtons)
                 true
@@ -349,13 +360,19 @@ fun GbaPlayerScreen(
         KeyEvent.KEYCODE_BUTTON_A to GbaNative.BUTTON_A,
         KeyEvent.KEYCODE_Z to GbaNative.BUTTON_A,
         KeyEvent.KEYCODE_BUTTON_B to GbaNative.BUTTON_B,
+        KeyEvent.KEYCODE_BUTTON_X to GbaNative.BUTTON_A,
+        KeyEvent.KEYCODE_BUTTON_Y to GbaNative.BUTTON_B,
         KeyEvent.KEYCODE_X to GbaNative.BUTTON_B,
         KeyEvent.KEYCODE_BUTTON_START to GbaNative.BUTTON_START,
         KeyEvent.KEYCODE_ENTER to GbaNative.BUTTON_START,
         KeyEvent.KEYCODE_BUTTON_SELECT to GbaNative.BUTTON_SELECT,
         KeyEvent.KEYCODE_SHIFT_LEFT to GbaNative.BUTTON_SELECT,
         KeyEvent.KEYCODE_BUTTON_L1 to GbaNative.BUTTON_L,
-        KeyEvent.KEYCODE_BUTTON_R1 to GbaNative.BUTTON_R
+        KeyEvent.KEYCODE_BUTTON_R1 to GbaNative.BUTTON_R,
+        KeyEvent.KEYCODE_BUTTON_L2 to GbaNative.BUTTON_L,
+        KeyEvent.KEYCODE_BUTTON_R2 to GbaNative.BUTTON_R,
+        KeyEvent.KEYCODE_BUTTON_THUMBL to GbaNative.BUTTON_L,
+        KeyEvent.KEYCODE_BUTTON_THUMBR to GbaNative.BUTTON_R
     )
 
     Surface(
