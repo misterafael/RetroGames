@@ -38,7 +38,7 @@ object CoreArchivePolicy {
                         return CoreArchiveInspection.Rejected("O pacote contém entradas demais.")
                     }
 
-                    val normalized = normalizePath(entry.name)
+                    val normalized = normalizePath(if (entry.isDirectory) entry.name.trimEnd('/') else entry.name)
                         ?: return CoreArchiveInspection.Rejected("O pacote contém caminho inválido ou tentativa de sair da pasta.")
                     if (!seen.add(normalized)) {
                         return CoreArchiveInspection.Rejected("O pacote contém caminhos duplicados.")
