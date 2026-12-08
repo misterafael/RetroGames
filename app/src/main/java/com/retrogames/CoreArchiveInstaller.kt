@@ -279,7 +279,13 @@ object CoreArchiveInstaller {
     ): androidx.documentfile.provider.DocumentFile? {
         if (parent.findFile(finalName) != null) return null
         if (staging.renameTo(finalName)) {
-            return parent.findFile(finalName)?.takeIf { it.isDirectory }
+            // DocumentFile.renameTo pode atualizar a URI do próprio objeto
+            // staging sem que findFile(finalName) consiga reencontrá-lo de
+            // imediato em alguns DocumentProvider. Reutilizar o objeto
+            // renomeado evita tratar uma publicação concluída como falha e,
+            // principalmente, evita que o finally tente apagar o destino.
+            return staging.takeIf { it.isDirectory }
+                ?: parent.findFile(finalName)?.takeIf { it.isDirectory }
         }
 
         val destination = parent.createDirectory(finalName) ?: return null
