@@ -24,7 +24,9 @@ class InAppPlayerRouteResolverTest {
 
     @Test
     fun selectedPlatformMustMatchFileCandidates() {
-        val valid = InAppPlayerRouteResolver.resolve("game.bin", RetroPlatform.GAME_BOY.id)
+        // .gb is a unique Game Boy extension; .bin is ambiguous and must not
+        // be used to claim compatibility with an unrelated platform.
+        val valid = InAppPlayerRouteResolver.resolve("game.gb", RetroPlatform.GAME_BOY.id)
         assertEquals(InAppPlayerRoute.SameBoy, valid)
 
         val invalid = InAppPlayerRouteResolver.resolve("game.gb", RetroPlatform.PLAYSTATION_1.id)
