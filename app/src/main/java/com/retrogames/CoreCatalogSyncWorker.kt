@@ -5,7 +5,7 @@ import android.os.Build
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 
-/** Background discovery only: this worker never downloads, stores or loads cores. */
+/** Discovers signed manifests and downloads approved packages on an unmetered network. */
 class CoreCatalogSyncWorker(
     appContext: Context,
     workerParams: WorkerParameters
@@ -28,6 +28,19 @@ class CoreCatalogSyncWorker(
                     .putLong(KEY_LAST_CATALOG_VERSION, result.catalog.catalogVersion)
                     .putLong(KEY_LAST_SUCCESS_EPOCH_SECONDS, System.currentTimeMillis() / 1_000L)
                     .apply()
+
+                for (manifest in result.catalog.packages) {
+                    when (CorePackageDownloader.downloadAndStore(
+                        context = applicationContext,
+                        manifest = manifest,
+                        allowedHosts = CoreCatalogRuntimeConfig.ALLOWED_HOSTS
+                    )) {
+                        is CorePackageStoreResult.Stored,
+                        is CorePackageStoreResult.AlreadyStored,
+                        is CorePackageStoreResult.Rejected -> Unit
+                        is CorePackageStoreResult.Failed -> return Result.retry()
+                    }
+                }
                 Result.success()
             }
             is CoreCatalogDiscoveryResult.Rejected -> Result.success()
