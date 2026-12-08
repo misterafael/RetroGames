@@ -202,9 +202,9 @@ fun GbaPlayerScreen(
                         AudioFormat.ENCODING_PCM_16BIT,
                         maxOf(minBuffer, 8192),
                         AudioTrack.MODE_STREAM
-                    ).also { track ->
-                        if (track.state == AudioTrack.STATE_INITIALIZED) track.play() else track.release()
-                    }.takeIf { it.state == AudioTrack.STATE_INITIALIZED }
+                    ).takeIf { it.state == AudioTrack.STATE_INITIALIZED }?.also { track ->
+                        // Playback starts in the foreground-scoped audio coroutine.
+                    }
                 }.getOrNull()
             }
         }
@@ -236,15 +236,23 @@ fun GbaPlayerScreen(
     // cheio do AudioTrack não bloqueie a emulação nem a captura de frames.
     LaunchedEffect(ready, isForeground, audioTrack) {
         if (ready && isForeground) {
-            while (true) {
-                val sampleCount = withContext(Dispatchers.Default) {
-                    synchronized(lock) { core.nativeReadAudio(audioSamples) }
-                }
-                val track = audioTrack
-                if (sampleCount > 0 && track?.state == AudioTrack.STATE_INITIALIZED) {
-                    track.write(audioSamples, 0, sampleCount, AudioTrack.WRITE_BLOCKING)
-                } else {
-                    delay(4)
+            val track = audioTrack
+            if (track?.state == AudioTrack.STATE_INITIALIZED) {
+                try {
+                    track.play()
+                    while (true) {
+                        val sampleCount = withContext(Dispatchers.Default) {
+                            synchronized(lock) { core.nativeReadAudio(audioSamples) }
+                        }
+                        if (sampleCount > 0) {
+                            track.write(audioSamples, 0, sampleCount, AudioTrack.WRITE_BLOCKING)
+                        } else {
+                            delay(4)
+                        }
+                    }
+                } finally {
+                    runCatching { track.pause() }
+                    runCatching { track.flush() }
                 }
             }
         }
