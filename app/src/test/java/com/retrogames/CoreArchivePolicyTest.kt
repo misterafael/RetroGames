@@ -31,16 +31,26 @@ class CoreArchivePolicyTest {
 
     @Test
     fun rejectsDuplicatePaths() {
-        val bytes = ByteArrayOutputStream()
-        ZipOutputStream(bytes).use { output ->
-            listOf(byteArrayOf(1), byteArrayOf(2)).forEach { content ->
-                output.putNextEntry(ZipEntry("arm64-v8a/libcore.so"))
-                output.write(content)
-                output.closeEntry()
+        // ZipOutputStream itself refuses duplicate names. Build two valid entries
+        // with equal-length names, then patch the second name in both ZIP headers.
+        val bytes = zip("file-a" to byteArrayOf(1), "file-b" to byteArrayOf(2)).readBytes()
+        val from = "file-b".toByteArray(Charsets.US_ASCII)
+        val to = "file-a".toByteArray(Charsets.US_ASCII)
+        var replacements = 0
+        var index = 0
+        while (index <= bytes.size - from.size) {
+            val matches = from.indices.all { bytes[index + it] == from[it] }
+            if (matches) {
+                to.copyInto(bytes, index)
+                replacements++
+                index += from.size
+            } else {
+                index++
             }
         }
+        assertEquals("Expected both local and central ZIP headers to be patched.", 2, replacements)
         assertTrue(
-            CoreArchivePolicy.inspect(ByteArrayInputStream(bytes.toByteArray())) is
+            CoreArchivePolicy.inspect(ByteArrayInputStream(bytes)) is
                 CoreArchiveInspection.Rejected
         )
     }
