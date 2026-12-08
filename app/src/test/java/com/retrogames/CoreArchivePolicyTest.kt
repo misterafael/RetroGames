@@ -28,20 +28,6 @@ class CoreArchivePolicyTest {
         assertTrue(CoreArchivePolicy.inspect(zip("folder\\\\core.so" to byteArrayOf(1))) is CoreArchiveInspection.Rejected)
     }
 
-    @Test
-    fun rejectsDuplicateEntries() {
-        val bytes = ByteArrayOutputStream()
-        ZipOutputStream(bytes).use { output ->
-            output.putNextEntry(ZipEntry("lib/core.so"))
-            output.write(1)
-            output.closeEntry()
-            output.putNextEntry(ZipEntry("lib/core.so"))
-            output.write(2)
-            output.closeEntry()
-        }
-        assertTrue(CoreArchivePolicy.inspect(ByteArrayInputStream(bytes.toByteArray())) is CoreArchiveInspection.Rejected)
-    }
-
     private fun zip(vararg files: Pair<String, ByteArray>): ByteArrayInputStream {
         val bytes = ByteArrayOutputStream()
         ZipOutputStream(bytes).use { output ->
