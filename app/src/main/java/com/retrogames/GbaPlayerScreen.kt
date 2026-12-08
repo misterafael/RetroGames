@@ -307,7 +307,7 @@ fun GbaPlayerScreen(
 
     fun applyPhysicalButtons(keys: Set<Int>, analog: Set<Int>) {
         val combined = keys + analog
-        val changed = appliedPhysicalButtons.symmetricDifference(combined)
+        val changed = (appliedPhysicalButtons - combined) + (combined - appliedPhysicalButtons)
         changed.forEach { button ->
             synchronized(lock) { if (ready) core.nativeSetButton(button, button in combined) }
         }
