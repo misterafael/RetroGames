@@ -128,8 +128,22 @@ object InAppEngineRegistry {
 
     @Synchronized
     fun register(engine: InAppEmulationEngine) {
-        require(engine.engineId.isNotBlank()) { "O motor precisa ter um identificador." }
+        require(engine.engineId.isNotBlank()) { "O motor precisa de um identificador." }
         require(engine.licenseName.isNotBlank()) { "A licença do motor precisa ser declarada." }
+        require(engine.supportedPlatforms.isNotEmpty()) {
+            "O motor precisa declarar ao menos uma plataforma compatível."
+        }
+
+        val conflictingEngine = engines.values.firstOrNull { existing ->
+            existing.engineId != engine.engineId &&
+                existing.supportedPlatforms.any { it in engine.supportedPlatforms }
+        }
+        require(conflictingEngine == null) {
+            "A plataforma já está vinculada ao motor ${conflictingEngine?.engineId}; " +
+                "não é seguro escolher outro núcleo automaticamente."
+        }
+
+        // Substituir o mesmo ID continua permitido para atualização controlada.
         engines[engine.engineId] = engine
     }
 
