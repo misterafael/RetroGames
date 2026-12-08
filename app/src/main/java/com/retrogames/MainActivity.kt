@@ -76,6 +76,7 @@ private fun RetroGamesApp() {
     val prefs = remember { context.getSharedPreferences("retrogames_storage", 0) }
     var storageReady by remember { mutableStateOf(false) }
     var selectedGameForPlayer by remember { mutableStateOf<GameEntry?>(null) }
+    var selectedPlatformId by remember { mutableStateOf<String?>(null) }
 
     // Usa automaticamente o destino já configurado. Em instalações novas,
     // cria a estrutura interna sem pedir que a pessoa escolha ou gerencie pastas.
@@ -107,17 +108,62 @@ private fun RetroGamesApp() {
         }
     } else if (selectedGameForPlayer != null) {
         val game = selectedGameForPlayer!!
-        when (game.name.substringAfterLast(".", "").lowercase()) {
-            "gba" -> GbaPlayerScreen(gameUri = game.uri, gameName = game.name, onBack = { selectedGameForPlayer = null })
-            "gb", "gbc" -> SameBoyPlayerScreen(gameUri = game.uri, gameName = game.name, onBack = { selectedGameForPlayer = null })
-            else -> UnsupportedInternalEngineScreen(
+        val route = InAppPlayerRouteResolver.resolve(game.name, selectedPlatformId)
+        when (route) {
+            InAppPlayerRoute.SameBoy -> SameBoyPlayerScreen(
+                gameUri = game.uri, gameName = game.name,
+                onBack = { selectedGameForPlayer = null; selectedPlatformId = null }
+            )
+            InAppPlayerRoute.Gba -> GbaPlayerScreen(
+                gameUri = game.uri, gameName = game.name,
+                onBack = { selectedGameForPlayer = null; selectedPlatformId = null }
+            )
+            is InAppPlayerRoute.ChoosePlatform -> PlatformSelectionScreen(
                 gameName = game.name,
-                detectedSystem = game.system,
-                onBack = { selectedGameForPlayer = null }
+                candidates = route.candidates,
+                onSelect = { selectedPlatformId = it.id },
+                onBack = { selectedGameForPlayer = null; selectedPlatformId = null }
+            )
+            is InAppPlayerRoute.Unsupported -> UnsupportedInternalEngineScreen(
+                gameName = game.name,
+                detectedSystem = route.platform?.displayName ?: game.system,
+                onBack = { selectedGameForPlayer = null; selectedPlatformId = null }
             )
         }
     } else {
-        RetroGamesHome(onLaunchGame = { selectedGameForPlayer = it })
+        RetroGamesHome(onLaunchGame = { selectedGameForPlayer = it; selectedPlatformId = null })
+    }
+}
+
+@Composable
+private fun PlatformSelectionScreen(
+    gameName: String,
+    candidates: List<RetroPlatform>,
+    onSelect: (RetroPlatform) -> Unit,
+    onBack: () -> Unit
+) {
+    Surface(Modifier.fillMaxSize(), color = Color(0xFF10131C)) {
+        Column(
+            Modifier.fillMaxSize().padding(24.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text("IDENTIFICAR JOGO", color = Color(0xFF72E0B5), fontSize = 13.sp,
+                fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+            Text(gameName, color = Color.White, fontSize = 18.sp,
+                modifier = Modifier.padding(top = 14.dp))
+            Text(
+                "Este formato pode pertencer a mais de um sistema. Escolha a plataforma correta para continuar.",
+                color = Color(0xFFB8C0D4), modifier = Modifier.padding(vertical = 14.dp)
+            )
+            candidates.forEach { platform ->
+                Button(
+                    onClick = { onSelect(platform) },
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
+                ) { Text(platform.displayName) }
+            }
+            TextButton(onClick = onBack) { Text("Voltar") }
+        }
     }
 }
 
