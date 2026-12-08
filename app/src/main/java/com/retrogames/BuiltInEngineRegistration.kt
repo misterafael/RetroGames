@@ -20,7 +20,7 @@ object BuiltInEngineRegistration {
     }
 
     private fun nativeLibraryReady(context: Context): EngineReadiness {
-        val supported = Build.SUPPORTED_ABIS.toSet()
+        val supported = Build.SUPPORTED_ABIS?.toSet().orEmpty()
         if (requiredAbi.none { it in supported }) {
             return EngineReadiness(false, "Este APK requer um aparelho arm64-v8a.")
         }
@@ -43,7 +43,7 @@ object BuiltInEngineRegistration {
             val library = nativeLibraryReady(context)
             if (!library.ready) return library
             return runCatching {
-                SameBoyNative().nativeClose()
+                SameBoyNative()
                 EngineReadiness(true, "SameBoy JNI carregado; player Game Boy pronto para abrir.")
             }.getOrElse {
                 EngineReadiness(false, "Falha ao carregar a interface JNI do SameBoy.")
@@ -69,7 +69,7 @@ object BuiltInEngineRegistration {
             val library = nativeLibraryReady(context)
             if (!library.ready) return library
             return runCatching {
-                GbaNative().nativeClose()
+                GbaNative()
                 EngineReadiness(true, "mGBA JNI carregado; player GBA pronto para abrir.")
             }.getOrElse {
                 EngineReadiness(false, "Falha ao carregar a interface JNI do mGBA.")
