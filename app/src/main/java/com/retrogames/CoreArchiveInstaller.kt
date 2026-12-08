@@ -41,7 +41,8 @@ object CoreArchiveInstaller {
             return CoreArchiveInstallResult.Rejected("O arquivo não corresponde ao manifesto autenticado.")
         }
 
-        val base = File(File(context.filesDir, "RetroGames"), "Emuladores")
+        val base = RetroGamesStorage.internalEmulatorsDirectory(context)
+            ?: return CoreArchiveInstallResult.Failed("O destino externo ainda precisa de suporte seguro a staging SAF.")
         val safeId = manifest.coreId
         val safeVersion = manifest.version.replace(Regex("[^A-Za-z0-9._-]"), "_")
         val target = File(base, "$safeId-$safeVersion")
