@@ -7,6 +7,20 @@ package com.retrogames
 internal object GbaControllerAxisMapper {
     private const val DEFAULT_DEAD_ZONE = 0.35f
 
+    fun buttons(
+        leftTrigger: Float,
+        rightTrigger: Float,
+        brake: Float = 0f,
+        gas: Float = 0f,
+        threshold: Float = 0.55f
+    ): Set<Int> {
+        val limit = threshold.coerceIn(0.1f, 0.95f)
+        return buildSet {
+            if (maxOf(leftTrigger, brake) >= limit) add(GbaNative.BUTTON_L)
+            if (maxOf(rightTrigger, gas) >= limit) add(GbaNative.BUTTON_R)
+        }
+    }
+
     fun directions(
         x: Float,
         y: Float,
