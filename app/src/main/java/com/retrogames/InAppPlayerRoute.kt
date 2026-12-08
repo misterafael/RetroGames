@@ -1,6 +1,7 @@
 package com.retrogames
 
 import android.content.Context
+import android.os.Build
 
 /** Rotas dos motores que já possuem tela de execução integrada ao aplicativo. */
 sealed interface InAppPlayerRoute {
@@ -13,18 +14,19 @@ sealed interface InAppPlayerRoute {
 object InAppPlayerRouteResolver {
     /**
      * Resolve a rota somente depois de consultar o catálogo/runtime.
-     * A extensão do arquivo identifica o sistema, mas não basta para declarar
-     * o núcleo disponível: o catálogo exige motor registrado e pronto.
+     * A extensão identifica o sistema, mas o catálogo também exige motor
+     * registrado, pronto e compatível com a ABI do dispositivo.
      */
     fun resolve(
         context: Context,
         fileName: String,
-        selectedPlatformId: String? = null
+        selectedPlatformId: String? = null,
+        deviceAbis: Set<String> = Build.SUPPORTED_ABIS?.toSet().orEmpty()
     ): InAppPlayerRoute = when (
         val match = RetroPlatformResolver.resolve(fileName, selectedPlatformId)
     ) {
         is RetroPlatformMatch.Identified -> {
-            val discovery = AutomaticCoreCatalog.discover(context, match.platform)
+            val discovery = AutomaticCoreCatalog.discover(context, match.platform, deviceAbis)
             val readyCoreIds = discovery.compatible.map { it.id }.toSet()
             when {
                 match.platform in setOf(RetroPlatform.GAME_BOY, RetroPlatform.GAME_BOY_COLOR) &&
