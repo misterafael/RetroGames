@@ -321,12 +321,51 @@ object CoreArchiveInstaller {
             }
             copyTree(staging, destination)
             if (copiedFiles == 0) error("A instalação publicada está vazia.")
+            // Confere a árvore inteira, não apenas os arquivos que o loop conseguiu copiar.
+            // Isso também detecta itens ignorados por DocumentProviders inconsistentes,
+            // subpastas ausentes e arquivos extras no destino.
+            if (!sameSafTree(context, staging, destination)) {
+                error("A verificação da estrutura publicada falhou.")
+            }
             destination
         } catch (_: Exception) {
             deleteSafTree(destination)
             null
         }
     }
+
+    private fun sameSafTree(
+        context: Context,
+        source: androidx.documentfile.provider.DocumentFile,
+        target: androidx.documentfile.provider.DocumentFile
+    ): Boolean = runCatching {
+        if (!source.isDirectory || !target.isDirectory) return@runCatching false
+        val sourceChildren = source.listFiles()
+        val targetChildren = target.listFiles()
+        val sourceByName = sourceChildren.associateBy { it.name ?: return@runCatching false }
+        val targetByName = targetChildren.associateBy { it.name ?: return@runCatching false }
+        if (sourceByName.size != sourceChildren.size ||
+            targetByName.size != targetChildren.size ||
+            sourceByName.keys != targetByName.keys
+        ) return@runCatching false
+
+        sourceByName.forEach { (name, sourceChild) ->
+            val targetChild = targetByName[name] ?: return@runCatching false
+            when {
+                sourceChild.isDirectory && targetChild.isDirectory -> {
+                    if (!sameSafTree(context, sourceChild, targetChild)) return@runCatching false
+                }
+                sourceChild.isFile && targetChild.isFile -> {
+                    if (sourceChild.length() != targetChild.length()) return@runCatching false
+                    val sourceDigest = digestDocument(context, sourceChild) ?: return@runCatching false
+                    val targetDigest = digestDocument(context, targetChild) ?: return@runCatching false
+                    if (sourceDigest != targetDigest) return@runCatching false
+                }
+                else -> return@runCatching false
+            }
+        }
+        true
+    }.getOrDefault(false)
 
     private fun digestDocument(
         context: Context,
