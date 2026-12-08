@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.hardware.input.InputManager
 import android.view.InputDevice
+import android.view.MotionEvent
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
@@ -26,6 +27,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -52,6 +54,7 @@ fun GbaPlayerScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val hostView = LocalView.current
     val inputManager = remember(context) {
         context.getSystemService(Context.INPUT_SERVICE) as InputManager
     }
@@ -76,6 +79,9 @@ fun GbaPlayerScreen(
     var ready by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var pressed by remember { mutableStateOf(setOf<Int>()) }
+    var physicalKeyButtons by remember { mutableStateOf(setOf<Int>()) }
+    var analogButtons by remember { mutableStateOf(setOf<Int>()) }
+    var appliedPhysicalButtons by remember { mutableStateOf(setOf<Int>()) }
 
     DisposableEffect(inputManager) {
         val listener = object : InputManager.InputDeviceListener {
@@ -124,6 +130,12 @@ fun GbaPlayerScreen(
                 Lifecycle.Event.ON_PAUSE -> {
                     isForeground = false
                     saveBatteryNow()
+                    physicalKeyButtons = emptySet()
+                    analogButtons = emptySet()
+                    appliedPhysicalButtons.forEach { button ->
+                        synchronized(lock) { if (ready) core.nativeSetButton(button, false) }
+                    }
+                    appliedPhysicalButtons = emptySet()
                 }
                 else -> Unit
             }
@@ -293,6 +305,42 @@ fun GbaPlayerScreen(
         pressed = if (down) pressed + button else pressed - button
     }
 
+    fun applyPhysicalButtons(keys: Set<Int>, analog: Set<Int>) {
+        val combined = keys + analog
+        val changed = appliedPhysicalButtons.symmetricDifference(combined)
+        changed.forEach { button ->
+            synchronized(lock) { if (ready) core.nativeSetButton(button, button in combined) }
+        }
+        appliedPhysicalButtons = combined
+    }
+
+    DisposableEffect(hostView, core) {
+        val listener = android.view.View.OnGenericMotionListener { _, event ->
+            val isController = (event.source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK ||
+                (event.source and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+            if (event.action == MotionEvent.ACTION_MOVE && isController) {
+                analogButtons = GbaControllerAxisMapper.directions(
+                    x = event.getAxisValue(MotionEvent.AXIS_X),
+                    y = event.getAxisValue(MotionEvent.AXIS_Y),
+                    hatX = event.getAxisValue(MotionEvent.AXIS_HAT_X),
+                    hatY = event.getAxisValue(MotionEvent.AXIS_HAT_Y)
+                )
+                applyPhysicalButtons(physicalKeyButtons, analogButtons)
+                true
+            } else false
+        }
+        hostView.setOnGenericMotionListener(listener)
+        onDispose {
+            hostView.setOnGenericMotionListener(null)
+            analogButtons = emptySet()
+            physicalKeyButtons = emptySet()
+            appliedPhysicalButtons.forEach { button ->
+                synchronized(lock) { if (ready) core.nativeSetButton(button, false) }
+            }
+            appliedPhysicalButtons = emptySet()
+        }
+    }
+
     val keyMap = mapOf(
         KeyEvent.KEYCODE_DPAD_RIGHT to GbaNative.BUTTON_RIGHT,
         KeyEvent.KEYCODE_DPAD_LEFT to GbaNative.BUTTON_LEFT,
@@ -313,7 +361,12 @@ fun GbaPlayerScreen(
     Surface(
         Modifier.fillMaxSize().onPreviewKeyEvent { event ->
             val button = keyMap[event.key.keyCode.toInt()] ?: return@onPreviewKeyEvent false
-            setButton(button, event.type == KeyEventType.KeyDown)
+            physicalKeyButtons = if (event.type == KeyEventType.KeyDown) {
+                physicalKeyButtons + button
+            } else {
+                physicalKeyButtons - button
+            }
+            applyPhysicalButtons(physicalKeyButtons, analogButtons)
             true
         }.focusable(),
         color = gbaBackground
