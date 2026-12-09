@@ -94,6 +94,10 @@ fun SameBoyPlayerScreen(
             }
             override fun onInputDeviceRemoved(deviceId: Int) {
                 hasPhysicalController = connectedGamepad()
+                analogButtons.forEach { button ->
+                    synchronized(lock) { if (ready) core.nativeSetButton(button, false) }
+                }
+                analogButtons = emptySet()
             }
             override fun onInputDeviceChanged(deviceId: Int) {
                 hasPhysicalController = connectedGamepad()
@@ -316,32 +320,29 @@ fun SameBoyPlayerScreen(
     Surface(
         Modifier.fillMaxSize()
             .pointerInteropFilter { motion ->
-                val isJoystick = (motion.source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
-                if (!isJoystick) {
+                val isController =
+                    (motion.source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK ||
+                    (motion.source and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+                if (!isController) {
                     false
                 } else {
                     if (motion.action == MotionEvent.ACTION_MOVE) {
-                        fun axis(primary: Int, hat: Int): Float {
-                            val a = motion.getAxisValue(primary)
-                            val h = motion.getAxisValue(hat)
-                            return if (kotlin.math.abs(h) > kotlin.math.abs(a)) h else a
-                        }
-                        val x = axis(MotionEvent.AXIS_X, MotionEvent.AXIS_HAT_X)
-                        val y = axis(MotionEvent.AXIS_Y, MotionEvent.AXIS_HAT_Y)
-                        val next = buildSet {
-                            if (x > 0.35f) add(0)
-                            if (x < -0.35f) add(1)
-                            if (y < -0.35f) add(2)
-                            if (y > 0.35f) add(3)
-                        }
+                        val mapped = SameBoyControllerMapper.mapAxes(
+                            ControllerAxisState(
+                                x = motion.getAxisValue(MotionEvent.AXIS_X),
+                                y = motion.getAxisValue(MotionEvent.AXIS_Y),
+                                hatX = motion.getAxisValue(MotionEvent.AXIS_HAT_X),
+                                hatY = motion.getAxisValue(MotionEvent.AXIS_HAT_Y)
+                            )
+                        )
                         val previous = analogButtons
-                        (previous - next).forEach { button ->
-                            synchronized(lock) { core.nativeSetButton(button, false) }
+                        (previous - mapped).forEach { button ->
+                            synchronized(lock) { if (ready) core.nativeSetButton(button, false) }
                         }
-                        (next - previous).forEach { button ->
-                            synchronized(lock) { core.nativeSetButton(button, true) }
+                        (mapped - previous).forEach { button ->
+                            synchronized(lock) { if (ready) core.nativeSetButton(button, true) }
                         }
-                        analogButtons = next
+                        analogButtons = mapped
                     }
                     true
                 }
