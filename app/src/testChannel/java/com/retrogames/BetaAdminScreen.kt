@@ -61,6 +61,7 @@ internal fun BetaAdminScreen(onBack: () -> Unit) {
     var latestTestRelease by remember { mutableStateOf<BetaTestRelease?>(null) }
     var loadingTestRelease by remember { mutableStateOf(false) }
     var publishingTestRelease by remember { mutableStateOf(false) }
+    var publishQueued by remember { mutableStateOf(false) }
     var confirmPublish by remember { mutableStateOf(false) }
     var publishMessage by remember { mutableStateOf("") }
     val invitations = remember { mutableStateListOf<BetaInvitationRow>() }
@@ -204,7 +205,7 @@ internal fun BetaAdminScreen(onBack: () -> Unit) {
                                         Text(release.notes.take(500), color = Color.LightGray)
                                     }
                                     Button(
-                                        enabled = !busy && !publishingTestRelease && release.assetDigest.startsWith("sha256:"),
+                                        enabled = !busy && !publishingTestRelease && !publishQueued && release.assetDigest.startsWith("sha256:"),
                                         onClick = { confirmPublish = true },
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
@@ -232,6 +233,7 @@ internal fun BetaAdminScreen(onBack: () -> Unit) {
                                                                     val result = task.result?.getData() as? Map<*, *>
                                                                     val status = result?.get("status")?.toString()
                                                                     publishMessage = if (status == "queued") {
+                                                                        publishQueued = true
                                                                         "Solicitação enviada ao GitHub Actions. A versão pública só será liberada após a validação do APK e a conclusão do fluxo."
                                                                     } else {
                                                                         "O GitHub recebeu uma resposta inesperada. Confira o histórico do GitHub Actions antes de tentar novamente."
@@ -257,8 +259,14 @@ internal fun BetaAdminScreen(onBack: () -> Unit) {
                             }
                             TextButton(
                                 enabled = !loadingTestRelease && !publishingTestRelease,
-                                onClick = { loadLatestTestRelease() }
+                                onClick = {
+                                    publishQueued = false
+                                    loadLatestTestRelease()
+                                }
                             ) { Text("Atualizar versão instalada") }
+                            if (publishQueued) {
+                                Text("Publicação em andamento no GitHub Actions. Aguarde a confirmação antes de tentar novamente.", color = Color(0xFFFFC857))
+                            }
                             if (publishMessage.isNotBlank()) {
                                 Text(publishMessage, color = Color(0xFFFFC857))
                             }
