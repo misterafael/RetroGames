@@ -320,7 +320,7 @@ exports.publishTestRelease = onCall(
     const publishResponse = await fetch(endpoint, {
       method: "PATCH",
       headers: { ...headers, "Content-Type": "application/json" },
-      body: JSON.stringify({ prerelease: false, make_latest: true })
+      body: JSON.stringify({ prerelease: false, make_latest: "true" })
     });
     if (!publishResponse.ok) {
       throw new HttpsError("internal", "O GitHub não conseguiu promover esta versão.");
