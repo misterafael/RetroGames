@@ -6,6 +6,7 @@ plugins {
 }
 
 android {
+    sourceSets.getByName("main").java.srcDir("src/${providers.gradleProperty("updateChannel").orElse("public").get()}Channel/java")
     namespace = "com.retrogames"
     compileSdk = 35
     ndkVersion = "27.2.12479018"
