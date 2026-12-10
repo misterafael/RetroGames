@@ -1,7 +1,8 @@
 const { initializeApp } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
 const { getFirestore, FieldValue } = require("firebase-admin/firestore");
-const { defineString } = require("firebase-functions/params");
+const { getMessaging } = require("firebase-admin/messaging");
+const { defineString, defineSecret } = require("firebase-functions/params");
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 
 initializeApp();
@@ -10,6 +11,8 @@ const db = getFirestore();
 const ownerEmail = defineString("RETROGAMES_OWNER_EMAIL");
 const inviteContinueUrl = defineString("RETROGAMES_INVITE_CONTINUE_URL");
 const mailFrom = defineString("RETROGAMES_MAIL_FROM");
+const githubReleaseToken = defineSecret("RETROGAMES_GITHUB_TOKEN");
+const githubRepository = "misterafael/RetroGames";
 
 function requireVerifiedUser(request) {
   if (!request.auth) {
@@ -232,3 +235,143 @@ exports.revokeBetaAccess = onCall(async (request) => {
   await getAuth().setCustomUserClaims(uid, claims);
   return { status: "revoked" };
 });
+
+
+// Consulta a versão de teste mais recente que ainda não foi publicada.
+async function fetchLatestTestRelease() {
+  const response = await fetch(`https://api.github.com/repos/${githubRepository}/releases?per_page=50`, {
+    headers: {
+      "Accept": "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28",
+      "User-Agent": "RetroGames-Publisher"
+    }
+  });
+  if (!response.ok) {
+    throw new HttpsError("unavailable", "Não foi possível consultar as versões de teste no GitHub.");
+  }
+  const releases = await response.json();
+  const release = releases.find((item) =>
+    item && item.prerelease === true && item.draft === false &&
+    /^v\\d+$/.test(String(item.tag_name || "")) &&
+    Array.isArray(item.assets) &&
+    item.assets.some((asset) => String(asset.name || "").toLowerCase().endsWith(".apk"))
+  );
+  if (!release) return null;
+  const apk = release.assets.find((asset) => String(asset.name || "").toLowerCase().endsWith(".apk"));
+  return {
+    tagName: release.tag_name,
+    versionName: String(release.name || release.tag_name).replace(/^RetroGames\\s+/i, ""),
+    notes: String(release.body || "").slice(0, 1200),
+    assetName: apk.name,
+    assetDigest: apk.digest || "",
+    downloadUrl: apk.browser_download_url,
+    releaseUrl: release.html_url
+  };
+}
+
+exports.getLatestTestRelease = onCall(async (request) => {
+  requireOwner(request);
+  return { release: await fetchLatestTestRelease() };
+});
+
+// Promove a release de teste já existente. O APK não é recompilado,
+// substituído nem reenviado: somente o estado prerelease da mesma release muda.
+exports.publishTestRelease = onCall(
+  { secrets: [githubReleaseToken] },
+  async (request) => {
+    requireOwner(request);
+    const tagName = String(request.data && request.data.tagName || "").trim();
+    if (!/^v\\d+$/.test(tagName)) {
+      throw new HttpsError("invalid-argument", "Identificador de versão inválido.");
+    }
+
+    const token = githubReleaseToken.value();
+    if (!token) {
+      throw new HttpsError("failed-precondition", "Configure o token de publicação do GitHub no Firebase.");
+    }
+
+    const headers = {
+      "Accept": "application/vnd.github+json",
+      "Authorization": `Bearer ${token}`,
+      "X-GitHub-Api-Version": "2022-11-28",
+      "User-Agent": "RetroGames-Publisher"
+    };
+    const endpoint = `https://api.github.com/repos/${githubRepository}/releases/tags/${encodeURIComponent(tagName)}`;
+    const currentResponse = await fetch(endpoint, { headers });
+    if (currentResponse.status === 404) {
+      throw new HttpsError("not-found", "A versão de teste selecionada não foi encontrada.");
+    }
+    if (!currentResponse.ok) {
+      throw new HttpsError("unavailable", "Não foi possível validar a versão no GitHub.");
+    }
+
+    const release = await currentResponse.json();
+    if (release.draft || release.prerelease !== true || release.tag_name !== tagName) {
+      throw new HttpsError("failed-precondition", "Esta versão não está mais aguardando publicação como teste.");
+    }
+    const apk = (release.assets || []).find((asset) =>
+      String(asset.name || "").toLowerCase().endsWith(".apk") &&
+      String(asset.browser_download_url || "").startsWith("https://github.com/")
+    );
+    if (!apk) {
+      throw new HttpsError("failed-precondition", "A versão de teste não possui um APK válido para publicar.");
+    }
+
+    const publishResponse = await fetch(endpoint, {
+      method: "PATCH",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ prerelease: false, make_latest: true })
+    });
+    if (!publishResponse.ok) {
+      throw new HttpsError("internal", "O GitHub não conseguiu promover esta versão.");
+    }
+    const published = await publishResponse.json();
+
+    await db.collection("publicReleases").doc(tagName).set({
+      tagName,
+      versionName: String(release.name || tagName).replace(/^RetroGames\\s+/i, ""),
+      assetName: apk.name,
+      assetId: apk.id,
+      assetDigest: apk.digest || null,
+      downloadUrl: apk.browser_download_url,
+      releaseUrl: published.html_url || release.html_url,
+      publishedBy: request.auth.uid,
+      publishedAt: FieldValue.serverTimestamp()
+    });
+
+    let notificationSent = false;
+    try {
+      await getMessaging().send({
+        topic: "retrogames-public",
+        notification: {
+          title: "Nova atualização do RetroGames",
+          body: `Versão ${String(release.name || tagName).replace(/^RetroGames\\s+/i, "")} disponível. Toque para baixar.`
+        },
+        data: {
+          channel: "public",
+          version: tagName,
+          download_url: apk.browser_download_url,
+          release_url: published.html_url || release.html_url
+        },
+        android: {
+          priority: "high",
+          notification: {
+            channelId: "retrogames_updates",
+            clickAction: "OPEN_RETROGAMES_UPDATE"
+          }
+        }
+      });
+      notificationSent = true;
+    } catch (error) {
+      console.error("Public release notification failed", error);
+    }
+
+    return {
+      status: "published",
+      tagName,
+      assetName: apk.name,
+      assetDigest: apk.digest || null,
+      notificationSent
+    };
+  }
+);
