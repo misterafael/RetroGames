@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -60,6 +61,7 @@ internal fun BetaAdminScreen(onBack: () -> Unit) {
     var latestTestRelease by remember { mutableStateOf<BetaTestRelease?>(null) }
     var loadingTestRelease by remember { mutableStateOf(false) }
     var publishingTestRelease by remember { mutableStateOf(false) }
+    var confirmPublish by remember { mutableStateOf(false) }
     var publishMessage by remember { mutableStateOf("") }
     val invitations = remember { mutableStateListOf<BetaInvitationRow>() }
 
@@ -198,30 +200,52 @@ internal fun BetaAdminScreen(onBack: () -> Unit) {
                                     }
                                     Button(
                                         enabled = !busy && !publishingTestRelease,
-                                        onClick = {
-                                            publishingTestRelease = true
-                                            publishMessage = "Publicando a versão testada..."
-                                            functions.getHttpsCallable("publishTestRelease")
-                                                .call(mapOf("tagName" to release.tagName))
-                                                .addOnCompleteListener { task ->
-                                                    publishingTestRelease = false
-                                                    if (task.isSuccessful) {
-                                                        val result = task.result?.data as? Map<*, *>
-                                                        val notified = result?.get("notificationSent") == true
-                                                        publishMessage = if (notified) {
-                                                            "Versão ${release.versionName} publicada. Notificação enviada aos usuários públicos."
-                                                        } else {
-                                                            "Versão ${release.versionName} publicada, mas o aviso não foi enviado. Verifique o Firebase Cloud Messaging."
-                                                        }
-                                                        latestTestRelease = null
-                                                    } else {
-                                                        publishMessage = "Não foi possível publicar: ${task.exception?.localizedMessage ?: "verifique o Firebase"}"
-                                                    }
-                                                }
-                                        },
+                                        onClick = { confirmPublish = true },
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Text(if (publishingTestRelease) "Publicando..." else "Publicar para todos")
+                                    }
+                                    if (confirmPublish) {
+                                        AlertDialog(
+                                            onDismissRequest = { if (!publishingTestRelease) confirmPublish = false },
+                                            title = { Text("Confirmar publicação") },
+                                            text = {
+                                                Text("Você vai liberar a versão ${release.versionName} (${release.tagName}) para todos os usuários públicos. O mesmo APK testado será publicado, sem recompilação. Deseja continuar?")
+                                            },
+                                            confirmButton = {
+                                                TextButton(
+                                                    enabled = !publishingTestRelease,
+                                                    onClick = {
+                                                        confirmPublish = false
+                                                        publishingTestRelease = true
+                                                        publishMessage = "Publicando a versão testada..."
+                                                        functions.getHttpsCallable("publishTestRelease")
+                                                            .call(mapOf("tagName" to release.tagName))
+                                                            .addOnCompleteListener { task ->
+                                                                publishingTestRelease = false
+                                                                if (task.isSuccessful) {
+                                                                    val result = task.result?.data as? Map<*, *>
+                                                                    val notified = result?.get("notificationSent") == true
+                                                                    publishMessage = if (notified) {
+                                                                        "Versão ${release.versionName} publicada. Notificação enviada aos usuários públicos."
+                                                                    } else {
+                                                                        "Versão ${release.versionName} publicada, mas o aviso não foi enviado. Verifique o Firebase Cloud Messaging."
+                                                                    }
+                                                                    latestTestRelease = null
+                                                                } else {
+                                                                    publishMessage = "Não foi possível publicar: ${task.exception?.localizedMessage ?: "verifique o Firebase"}"
+                                                                }
+                                                            }
+                                                    }
+                                                ) { Text("Confirmar publicação") }
+                                            },
+                                            dismissButton = {
+                                                TextButton(
+                                                    enabled = !publishingTestRelease,
+                                                    onClick = { confirmPublish = false }
+                                                ) { Text("Cancelar") }
+                                            }
+                                        )
                                     }
                                 } else {
                                     Text("Nenhuma versão de teste disponível para publicação.", color = Color.LightGray)
