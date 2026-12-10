@@ -4,7 +4,7 @@ on:
   push:
     branches: [ "main", "feature/in-app-emulation-foundation", "feature/automatic-core-discovery" ]
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "feature/automatic-core-discovery" ]
   workflow_dispatch:
 
 permissions:
