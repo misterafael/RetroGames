@@ -72,6 +72,10 @@ jobs:
             VERSION_NAME="$INPUT_VERSION_NAME"
             IS_TEST="$INPUT_TEST_RELEASE"
           fi
+          if [[ "$IS_TEST" != "true" ]]; then
+            echo "::error::Este fluxo aceita somente versões de teste. A publicação pública deve ser autorizada pelo painel administrativo."
+            exit 1
+          fi
           VERSION_CODE="${TAG_NAME#v}"
           if [[ ! "$VERSION_CODE" =~ ^[0-9]+$ ]]; then
             echo "::error::The release tag must look like v200, v201, and so on."
