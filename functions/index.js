@@ -252,7 +252,7 @@ async function fetchLatestTestRelease() {
   const releases = await response.json();
   const release = releases.find((item) =>
     item && item.prerelease === true && item.draft === false &&
-    /^v\\d+$/.test(String(item.tag_name || "")) &&
+    /^v\d+$/.test(String(item.tag_name || "")) &&
     Array.isArray(item.assets) &&
     item.assets.some((asset) => String(asset.name || "").toLowerCase().endsWith(".apk"))
   );
@@ -260,7 +260,7 @@ async function fetchLatestTestRelease() {
   const apk = release.assets.find((asset) => String(asset.name || "").toLowerCase().endsWith(".apk"));
   return {
     tagName: release.tag_name,
-    versionName: String(release.name || release.tag_name).replace(/^RetroGames\\s+/i, ""),
+    versionName: String(release.name || release.tag_name).replace(/^RetroGames\s+/i, ""),
     notes: String(release.body || "").slice(0, 1200),
     assetName: apk.name,
     assetDigest: apk.digest || "",
@@ -281,7 +281,7 @@ exports.publishTestRelease = onCall(
   async (request) => {
     requireOwner(request);
     const tagName = String(request.data && request.data.tagName || "").trim();
-    if (!/^v\\d+$/.test(tagName)) {
+    if (!/^v\d+$/.test(tagName)) {
       throw new HttpsError("invalid-argument", "Identificador de versão inválido.");
     }
 
@@ -329,7 +329,7 @@ exports.publishTestRelease = onCall(
 
     await db.collection("publicReleases").doc(tagName).set({
       tagName,
-      versionName: String(release.name || tagName).replace(/^RetroGames\\s+/i, ""),
+      versionName: String(release.name || tagName).replace(/^RetroGames\s+/i, ""),
       assetName: apk.name,
       assetId: apk.id,
       assetDigest: apk.digest || null,
@@ -345,7 +345,7 @@ exports.publishTestRelease = onCall(
         topic: "retrogames-public",
         notification: {
           title: "Nova atualização do RetroGames",
-          body: `Versão ${String(release.name || tagName).replace(/^RetroGames\\s+/i, "")} disponível. Toque para baixar.`
+          body: `Versão ${String(release.name || tagName).replace(/^RetroGames\s+/i, "")} disponível. Toque para baixar.`
         },
         data: {
           channel: "public",
