@@ -92,7 +92,8 @@ internal fun BetaAdminScreen(onBack: () -> Unit) {
     }
 
     LaunchedEffect(signedIn) {
-        if (signedIn) loadLatestTestRelease()
+        if (signedIn && BuildConfig.BUILD_TYPE == "release") loadLatestTestRelease()
+        else if (signedIn) publishMessage = "A publicação só pode ser feita pela versão de teste assinada."
         val user = auth.currentUser
         if (signedIn && user != null) {
             user.reload().addOnCompleteListener { result ->
@@ -185,7 +186,9 @@ internal fun BetaAdminScreen(onBack: () -> Unit) {
                                 "Publique exatamente o APK de teste instalado neste aparelho. O sistema não escolherá uma versão anterior ou posterior, nem recompilará ou substituirá o arquivo.",
                                 color = Color.LightGray
                             )
-                            if (loadingTestRelease) {
+                            if (BuildConfig.BUILD_TYPE != "release") {
+                                Text("A publicação fica disponível somente na versão de teste assinada, não na compilação de desenvolvimento.", color = Color(0xFFFFC857))
+                            } else if (loadingTestRelease) {
                                 Text("Consultando a versão de teste instalada neste aparelho...", color = Color.LightGray)
                             } else {
                                 val release = latestTestRelease
