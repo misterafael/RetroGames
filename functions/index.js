@@ -263,7 +263,7 @@ async function fetchInstalledTestRelease(versionCode) {
   if (!apk) return null;
   return {
     tagName: release.tag_name,
-    versionName: String(release.name || release.tag_name).replace(/^RetroGames\\s+/i, ""),
+    versionName: String(release.name || release.tag_name).replace(/^RetroGames\s+/i, ""),
     notes: String(release.body || "").slice(0, 1200),
     assetName: apk.name,
     assetDigest: apk.digest || "",
