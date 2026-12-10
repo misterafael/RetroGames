@@ -28,6 +28,9 @@ object RetroGamesAuth {
     fun signIn(email: String, password: String): Task<AuthResult> =
         auth.signInWithEmailAndPassword(email.trim(), password)
 
+    fun createAccount(email: String, password: String): Task<AuthResult> =
+        auth.createUserWithEmailAndPassword(email.trim().lowercase(), password)
+
     fun sendVerificationEmail(): Task<Void> {
         val user = auth.currentUser
             ?: throw IllegalStateException("Entre na sua conta antes de solicitar a verificação.")
