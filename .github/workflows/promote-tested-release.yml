@@ -1,0 +1,102 @@
+name: Promote tested APK to public
+
+on:
+  workflow_dispatch:
+    inputs:
+      test_tag:
+        description: "Tag da versão de teste aprovada (ex.: v7)"
+        required: true
+        type: string
+      confirm_publication:
+        description: "Digite PUBLICAR para confirmar a publicação pública"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  promote:
+    name: Promote the exact tested APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate explicit publication confirmation
+        env:
+          CONFIRMATION: ${{ inputs.confirm_publication }}
+          TEST_TAG: ${{ inputs.test_tag }}
+        run: |
+          if [[ "$CONFIRMATION" != "PUBLICAR" ]]; then
+            echo "::error::Confirmação inválida. Digite PUBLICAR para continuar."
+            exit 1
+          fi
+          if [[ ! "$TEST_TAG" =~ ^v[0-9]+$ ]]; then
+            echo "::error::Informe uma tag válida, como v7."
+            exit 1
+          fi
+
+      - name: Verify tested prerelease and preserve its APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TEST_TAG: ${{ inputs.test_tag }}
+        run: |
+          set -euo pipefail
+          RELEASE_JSON="$(gh release view "$TEST_TAG" --json tagName,isPrerelease,isDraft,name,assets)"
+          echo "$RELEASE_JSON" > release.json
+          python - <<'PY'
+          import json
+          import os
+          import sys
+
+          with open("release.json", encoding="utf-8") as source:
+              release = json.load(source)
+          if release.get("tagName") != os.environ["TEST_TAG"]:
+              sys.exit("A tag retornada não corresponde à versão informada.")
+          if release.get("isDraft") or not release.get("isPrerelease"):
+              sys.exit("A versão não é uma prévia de teste publicada. Nenhuma alteração foi feita.")
+          assets = release.get("assets", [])
+          apks = [asset for asset in assets if asset.get("name", "").lower().endswith(".apk")]
+          if len(apks) != 1:
+              sys.exit(f"Esperado exatamente um APK na versão de teste; encontrados: {len(apks)}.")
+          print(f"APK aprovado localizado: {apks[0]['name']}")
+          PY
+          gh release download "$TEST_TAG" --pattern "*.apk" --dir ./verified-apk
+          APK="$(find ./verified-apk -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          test -n "$APK"
+          sha256sum "$APK" | tee apk-sha256.txt
+          echo "APK_PATH=$APK" >> "$GITHUB_ENV"
+          echo "APK_SHA256=$(sha256sum "$APK" | cut -d' ' -f1)" >> "$GITHUB_ENV"
+
+      - name: Promote release without rebuilding or replacing the APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TEST_TAG: ${{ inputs.test_tag }}
+          APK_SHA256: ${{ env.APK_SHA256 }}
+        run: |
+          set -euo pipefail
+          # Only the release visibility changes. The existing tag and uploaded APK asset remain untouched.
+          gh release edit "$TEST_TAG" --prerelease=false
+          RELEASE_JSON="$(gh release view "$TEST_TAG" --json tagName,isPrerelease,isDraft,assets)"
+          echo "$RELEASE_JSON" > promoted-release.json
+          python - <<'PY'
+          import json
+          import os
+          import sys
+
+          with open("promoted-release.json", encoding="utf-8") as source:
+              release = json.load(source)
+          if release.get("isDraft") or release.get("isPrerelease"):
+              sys.exit("A versão não foi convertida para pública.")
+          if release.get("tagName") != os.environ["TEST_TAG"]:
+              sys.exit("A tag pública não corresponde à versão aprovada.")
+          apks = [asset for asset in release.get("assets", []) if asset.get("name", "").lower().endswith(".apk")]
+          if len(apks) != 1:
+              sys.exit("O APK publicado não pôde ser confirmado.")
+          print("Versão pública confirmada; o APK existente não foi reconstruído nem substituído.")
+          print("SHA-256 do APK verificado antes da promoção: " + os.environ["APK_SHA256"])
+          PY
+
+      - name: Report public release URL
+        env:
+          TEST_TAG: ${{ inputs.test_tag }}
+        run: |
+          echo "Public release: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TEST_TAG}"
