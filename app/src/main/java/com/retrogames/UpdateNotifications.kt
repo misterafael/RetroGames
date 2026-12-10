@@ -189,7 +189,7 @@ class UpdateApkDownloadWorker(context: Context, params: WorkerParameters) : Coro
                 .setContentTitle("RetroGames $version pronto")
                 .setContentText("Download concluído. Toque em Instalar.")
                 .setAutoCancel(false)
-                .addAction(android.R.drawable.stat_sys_install, "Instalar", installPending)
+                .addAction(android.R.drawable.stat_sys_download_done, "Instalar", installPending)
                 .build())
             Result.success()
         } catch (_: Exception) {
