@@ -223,7 +223,7 @@ internal fun BetaAdminScreen(onBack: () -> Unit) {
                                                         publishingTestRelease = true
                                                         publishMessage = "Publicando a versão testada..."
                                                         functions.getHttpsCallable("publishTestRelease")
-                                                            .call(mapOf("tagName" to release.tagName))
+                                                            .call(mapOf("tagName" to release.tagName, "versionCode" to BuildConfig.VERSION_CODE))
                                                             .addOnCompleteListener { task ->
                                                                 publishingTestRelease = false
                                                                 if (task.isSuccessful) {
