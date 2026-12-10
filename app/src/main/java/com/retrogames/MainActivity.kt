@@ -81,6 +81,7 @@ private fun RetroGamesApp() {
     var selectedGameForPlayer by remember { mutableStateOf<GameEntry?>(null) }
     var selectedPlatformId by remember { mutableStateOf<String?>(null) }
     var showAdminLogin by remember { mutableStateOf(false) }
+    var showBetaRequest by remember { mutableStateOf(false) }
     var showAdminHome by remember { mutableStateOf(false) }
 
     // Usa automaticamente o destino já configurado. Em instalações novas,
@@ -116,9 +117,12 @@ private fun RetroGamesApp() {
             onSignOut = { RetroGamesAuth.signOut(); showAdminHome = false },
             onBack = { showAdminHome = false }
         )
+    } else if (showBetaRequest) {
+        BetaInviteRequestScreen(onBack = { showBetaRequest = false })
     } else if (showAdminLogin) {
         AdminLoginScreen(
             onVerifiedOwner = { showAdminLogin = false; showAdminHome = true },
+            onOpenBetaRequest = { showAdminLogin = false; showBetaRequest = true },
             onBack = { showAdminLogin = false }
         )
     } else if (selectedGameForPlayer != null) {
