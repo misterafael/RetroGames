@@ -2,7 +2,7 @@ name: Android Build
 
 on:
   push:
-    branches: [ "main", "feature/in-app-emulation-foundation", "feature/automatic-core-discovery" ]
+    branches: [ "main", "feature/in-app-emulation-foundation", "feature/automatic-core-discovery", "feature/firebase-beta-access-foundation" ]
   pull_request:
     branches: [ "main" ]
   workflow_dispatch:
