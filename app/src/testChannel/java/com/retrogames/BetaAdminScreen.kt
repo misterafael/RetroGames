@@ -196,13 +196,15 @@ internal fun BetaAdminScreen(onBack: () -> Unit) {
                                     Text("Versão instalada e testada: ${release.versionName} (${release.tagName})", color = Color.White)
                                     Text("Arquivo: ${release.assetName}", color = Color.LightGray)
                                     if (release.assetDigest.isNotBlank()) {
-                                        Text("SHA-256 / digest: ${release.assetDigest}", color = Color.LightGray)
+                                        Text("SHA-256: ${release.assetDigest}", color = Color.LightGray)
+                                    } else {
+                                        Text("SHA-256 indisponível. A publicação fica bloqueada para proteger o APK testado.", color = Color(0xFFFFC857))
                                     }
                                     if (release.notes.isNotBlank()) {
                                         Text(release.notes.take(500), color = Color.LightGray)
                                     }
                                     Button(
-                                        enabled = !busy && !publishingTestRelease,
+                                        enabled = !busy && !publishingTestRelease && release.assetDigest.startsWith("sha256:"),
                                         onClick = { confirmPublish = true },
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
@@ -223,7 +225,7 @@ internal fun BetaAdminScreen(onBack: () -> Unit) {
                                                         publishingTestRelease = true
                                                         publishMessage = "Publicando a versão testada..."
                                                         functions.getHttpsCallable("publishTestRelease")
-                                                            .call(mapOf("tagName" to release.tagName, "versionCode" to BuildConfig.VERSION_CODE))
+                                                            .call(mapOf("tagName" to release.tagName, "versionCode" to BuildConfig.VERSION_CODE, "assetDigest" to release.assetDigest))
                                                             .addOnCompleteListener { task ->
                                                                 publishingTestRelease = false
                                                                 if (task.isSuccessful) {
