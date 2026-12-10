@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun AdminLoginScreen(
     onVerifiedOwner: () -> Unit,
+    onOpenBetaRequest: () -> Unit,
     onBack: () -> Unit
 ) {
     var email by remember { mutableStateOf("") }
@@ -161,7 +162,8 @@ fun AdminLoginScreen(
                 Spacer(Modifier.height(12.dp))
                 Text(message, color = MaterialTheme.colorScheme.error)
             }
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(10.dp))
+            TextButton(onClick = onOpenBetaRequest, enabled = !loading) { Text("Tenho um convite para o beta") }
             TextButton(onClick = onBack, enabled = !loading) { Text("Voltar") }
         }
     }
