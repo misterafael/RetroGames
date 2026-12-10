@@ -140,19 +140,16 @@ jobs:
           payload = {
               "message": {
                   "topic": topic,
-                  "notification": {
-                      "title": "Nova atualização do RetroGames",
-                      "body": f"Versão {os.environ['APP_VERSION_NAME']} disponível. Abra o aplicativo para baixar."
-                  },
                   "data": {
                       "channel": channel,
                       "version": os.environ["TAG_NAME"],
+                      "version_name": os.environ["APP_VERSION_NAME"],
+                      "body": f"Versão {os.environ['APP_VERSION_NAME']} disponível. Escolha Baixar ou Não baixar.",
                       "download_url": os.environ["RELEASE_DOWNLOAD_URL"],
                       "release_url": os.environ["RELEASE_PAGE_URL"]
                   },
                   "android": {
-                      "priority": "high",
-                      "notification": {"click_action": "OPEN_RETROGAMES_UPDATE"}
+                      "priority": "high"
                   }
               }
           }
