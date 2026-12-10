@@ -237,30 +237,33 @@ exports.revokeBetaAccess = onCall(async (request) => {
 });
 
 
-// Consulta a versão de teste mais recente que ainda não foi publicada.
-async function fetchLatestTestRelease() {
-  const response = await fetch(`https://api.github.com/repos/${githubRepository}/releases?per_page=50`, {
-    headers: {
-      "Accept": "application/vnd.github+json",
-      "X-GitHub-Api-Version": "2022-11-28",
-      "User-Agent": "RetroGames-Publisher"
+// Consulta somente a release de teste correspondente ao versionCode
+// do APK que está instalado no aparelho do administrador.
+async function fetchInstalledTestRelease(versionCode) {
+  const tagName = `v${versionCode}`;
+  const response = await fetch(
+    `https://api.github.com/repos/${githubRepository}/releases/tags/${encodeURIComponent(tagName)}`,
+    {
+      headers: {
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "RetroGames-Publisher"
+      }
     }
-  });
-  if (!response.ok) {
-    throw new HttpsError("unavailable", "Não foi possível consultar as versões de teste no GitHub.");
-  }
-  const releases = await response.json();
-  const release = releases.find((item) =>
-    item && item.prerelease === true && item.draft === false &&
-    /^v\d+$/.test(String(item.tag_name || "")) &&
-    Array.isArray(item.assets) &&
-    item.assets.some((asset) => String(asset.name || "").toLowerCase().endsWith(".apk"))
   );
-  if (!release) return null;
-  const apk = release.assets.find((asset) => String(asset.name || "").toLowerCase().endsWith(".apk"));
+  if (response.status === 404) return null;
+  if (!response.ok) {
+    throw new HttpsError("unavailable", "Não foi possível consultar a versão instalada no GitHub.");
+  }
+  const release = await response.json();
+  if (release.draft || release.prerelease !== true || release.tag_name !== tagName) return null;
+  const apk = (release.assets || []).find((asset) =>
+    String(asset.name || "").toLowerCase().endsWith(".apk")
+  );
+  if (!apk) return null;
   return {
     tagName: release.tag_name,
-    versionName: String(release.name || release.tag_name).replace(/^RetroGames\s+/i, ""),
+    versionName: String(release.name || release.tag_name).replace(/^RetroGames\\s+/i, ""),
     notes: String(release.body || "").slice(0, 1200),
     assetName: apk.name,
     assetDigest: apk.digest || "",
@@ -269,9 +272,13 @@ async function fetchLatestTestRelease() {
   };
 }
 
-exports.getLatestTestRelease = onCall(async (request) => {
+exports.getInstalledTestRelease = onCall(async (request) => {
   requireOwner(request);
-  return { release: await fetchLatestTestRelease() };
+  const versionCode = Number(request.data && request.data.versionCode);
+  if (!Number.isSafeInteger(versionCode) || versionCode < 1) {
+    throw new HttpsError("invalid-argument", "Código da versão instalada inválido.");
+  }
+  return { release: await fetchInstalledTestRelease(versionCode) };
 });
 
 // Promove a release de teste já existente. O APK não é recompilado,
