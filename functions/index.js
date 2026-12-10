@@ -317,7 +317,8 @@ exports.publishTestRelease = onCall(
       throw new HttpsError("failed-precondition", "A versão de teste não possui um APK válido para publicar.");
     }
 
-    const publishResponse = await fetch(endpoint, {
+    const releaseEditEndpoint = `https://api.github.com/repos/${githubRepository}/releases/${release.id}`;
+    const publishResponse = await fetch(releaseEditEndpoint, {
       method: "PATCH",
       headers: { ...headers, "Content-Type": "application/json" },
       body: JSON.stringify({ prerelease: false, make_latest: "true" })
@@ -326,6 +327,10 @@ exports.publishTestRelease = onCall(
       throw new HttpsError("internal", "O GitHub não conseguiu promover esta versão.");
     }
     const published = await publishResponse.json();
+    const retainedAsset = (published.assets || []).find((asset) => asset.id === apk.id);
+    if (published.prerelease !== false || !retainedAsset) {
+      throw new HttpsError("internal", "Não foi possível confirmar a publicação do mesmo APK.");
+    }
 
     await db.collection("publicReleases").doc(tagName).set({
       tagName,
