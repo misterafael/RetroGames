@@ -68,9 +68,9 @@ Projeto Firebase: `retrogames-30f92`.
 
 ## Integração Android e separação dos canais
 
-- O painel administrativo foi colocado no source set `testChannel` e só é incluído quando o build usa `-PupdateChannel=test`.
-- O source set `publicChannel` contém somente uma tela vazia de destino; o APK público não empacota a interface administrativa nem os textos do painel.
-- O menu de administração também é condicionado a `BuildConfig.UPDATE_CHANNEL == "test"`.
+- O painel administrativo é compilado no APK beta. Como o APK é promovido sem recompilação, o app consulta o estado da release correspondente ao seu próprio versionCode no GitHub e resolve o canal em tempo de execução: enquanto a release for pré-lançamento, usa o canal de teste; depois da promoção, usa o canal público. Se um APK assinado não conseguir confirmar seu canal, o app oculta a administração beta e não se inscreve em tópicos de atualização.
+- O APK promovido mantém o mesmo binário beta, mas o canal é resolvido pela situação da release correspondente no GitHub. Usuários públicos não veem o menu de administração nem consultam o canal de teste.
+- O menu de administração só é mostrado quando o canal confirmado em tempo de execução é `test`; após a promoção do mesmo APK para público, o menu e os detalhes de teste ficam ocultos para os usuários públicos.
 - A workflow de validação compila separadamente os APKs debug dos canais público e de teste.
 - A tela administrativa permite autenticação do proprietário, consultar e publicar a release de teste existente, criar convites e aprovar, recusar ou revogar solicitações/acessos.
 - O envio de notificação pública ocorre pela Function após a promoção da release; o fluxo não recompila nem troca o APK.
