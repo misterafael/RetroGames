@@ -208,7 +208,7 @@ internal fun BetaAdminScreen(onBack: () -> Unit) {
                                         onClick = { confirmPublish = true },
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Text(if (publishingTestRelease) "Publicando..." else "Publicar para todos")
+                                        Text(if (publishingTestRelease) "Iniciando publicação..." else "Publicar versão pública")
                                     }
                                     if (confirmPublish) {
                                         AlertDialog(
@@ -230,13 +230,12 @@ internal fun BetaAdminScreen(onBack: () -> Unit) {
                                                                 publishingTestRelease = false
                                                                 if (task.isSuccessful) {
                                                                     val result = task.result?.getData() as? Map<*, *>
-                                                                    val notified = result?.get("notificationSent") == true
-                                                                    publishMessage = if (notified) {
-                                                                        "Versão ${release.versionName} publicada. Notificação enviada aos usuários públicos."
+                                                                    val status = result?.get("status")?.toString()
+                                                                    publishMessage = if (status == "queued") {
+                                                                        "Solicitação enviada ao GitHub Actions. A versão pública só será liberada após a validação do APK e a conclusão do fluxo."
                                                                     } else {
-                                                                        "Versão ${release.versionName} publicada, mas o aviso não foi enviado. Verifique o Firebase Cloud Messaging."
+                                                                        "O GitHub recebeu uma resposta inesperada. Confira o histórico do GitHub Actions antes de tentar novamente."
                                                                     }
-                                                                    latestTestRelease = null
                                                                 } else {
                                                                     publishMessage = "Não foi possível publicar: ${task.exception?.localizedMessage ?: "verifique o Firebase"}"
                                                                 }
