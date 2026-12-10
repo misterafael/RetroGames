@@ -12,11 +12,24 @@
 
 Estados previstos: `invited`, `pending`, `approved`, `rejected` e `revoked`.
 
+## Envio do convite por e-mail
+
+A função `createBetaInvite` agora gera um link de entrada do Firebase Authentication e grava a mensagem na coleção `mail`, no formato usado pela extensão oficial Trigger Email.
+
+1. No Firebase Console, instale a extensão **Trigger Email** e configure o SMTP do provedor de e-mail que você controla.
+2. Configure a coleção de mensagens como `mail`.
+3. Defina o remetente autorizado na configuração da extensão e use o mesmo endereço em `RETROGAMES_MAIL_FROM`.
+4. Configure `RETROGAMES_INVITE_CONTINUE_URL` com uma URL HTTPS que esteja autorizada em Authentication → Settings → Authorized domains e que seja capaz de encaminhar a pessoa de volta ao app.
+5. A extensão deve ter permissão de leitura da coleção `mail`; clientes do app continuam sem permissão para ler ou escrever nessa coleção.
+6. Se a extensão SMTP não estiver configurada, a função recusa criar o convite e informa que o envio não está disponível. Se o envio falhar após a criação, o convite recebe estado `email_failed`.
+
+O link autentica o e-mail convidado, mas não concede `betaAdmin`. A pessoa ainda precisa solicitar acesso e aguardar sua aprovação.
+
 ## Configuração necessária no Firebase
 
 Projeto Firebase: `retrogames-30f92`.
 
-1. No Firebase Console, habilite Authentication e o método de entrada por e-mail que será usado pelo app.
+1. No Firebase Console, habilite Authentication e o provedor **Email/Password**, incluindo o fluxo de link de e-mail sem senha.
 2. Crie o banco Cloud Firestore em modo de produção.
 3. Instale Firebase CLI e execute `firebase login`.
 4. Na raiz do repositório, execute `firebase use retrogames-30f92`.
