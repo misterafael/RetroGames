@@ -71,7 +71,7 @@ internal fun BetaAdminScreen(onBack: () -> Unit) {
             .addOnCompleteListener { task ->
                 loadingTestRelease = false
                 if (task.isSuccessful) {
-                    val payload = task.result?.data as? Map<*, *>
+                    val payload = task.result?.getData() as? Map<*, *>
                     val release = payload?.get("release") as? Map<*, *>
                     latestTestRelease = release?.let {
                         BetaTestRelease(
@@ -229,7 +229,7 @@ internal fun BetaAdminScreen(onBack: () -> Unit) {
                                                             .addOnCompleteListener { task ->
                                                                 publishingTestRelease = false
                                                                 if (task.isSuccessful) {
-                                                                    val result = task.result?.data as? Map<*, *>
+                                                                    val result = task.result?.getData() as? Map<*, *>
                                                                     val notified = result?.get("notificationSent") == true
                                                                     publishMessage = if (notified) {
                                                                         "Versão ${release.versionName} publicada. Notificação enviada aos usuários públicos."
