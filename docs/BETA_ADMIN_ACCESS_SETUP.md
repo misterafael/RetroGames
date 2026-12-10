@@ -36,11 +36,15 @@ Projeto Firebase: `retrogames-30f92`.
 5. Configure o parâmetro de Functions `RETROGAMES_OWNER_EMAIL` com o e-mail verificado do administrador principal.
 6. Execute `firebase deploy --only firestore:rules,functions`.
 
-## Importante: etapa ainda necessária para completar o convite por e-mail
+## Integração Android e separação dos canais
 
-As Cloud Functions deste commit registram e validam o ciclo de convite/aprovação, mas ainda não enviam a mensagem de convite. A entrega do e-mail com link de autenticação depende da configuração do fluxo de e-mail no app ou de um provedor de envio. Não foi criada uma falsa confirmação de envio.
+- O painel administrativo foi colocado no source set `testChannel` e só é incluído quando o build usa `-PupdateChannel=test`.
+- O source set `publicChannel` contém somente uma tela vazia de destino; o APK público não empacota a interface administrativa nem os textos do painel.
+- O menu de administração também é condicionado a `BuildConfig.UPDATE_CHANNEL == "test"`.
+- A workflow de validação compila separadamente os APKs debug dos canais público e de teste.
+- A tela administrativa permite autenticação do proprietário, criar convites e aprovar, recusar ou revogar solicitações/acessos.
 
-A interface Android para criar convites, mostrar solicitações pendentes e aprovar/rejeitar também será conectada numa etapa seguinte. Até que as regras e Functions sejam implantadas no projeto Firebase e a interface seja integrada, o fluxo não está ativo no aplicativo.
+**Ainda não é uma implantação operacional completa:** o fluxo Android de abrir o link recebido pelo convidado, concluir autenticação por link e chamar `requestBetaAccess` precisa ser integrado, e o domínio de App Links/SHA-256 precisa ser configurado no Firebase. O backend, as regras e a extensão de e-mail também precisam ser implantados/configurados no projeto Firebase. Até essas etapas serem concluídas, não envie convites reais nem considere o beta ativo.
 
 ## Segurança
 
