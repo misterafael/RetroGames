@@ -287,11 +287,13 @@ exports.publishTestRelease = onCall(
     requireOwner(request);
     const tagName = String(request.data && request.data.tagName || "").trim();
     const installedVersionCode = Number(request.data && request.data.versionCode);
+    const expectedAssetDigest = String(request.data && request.data.assetDigest || "").trim();
     if (!/^v\d+$/.test(tagName) ||
         !Number.isSafeInteger(installedVersionCode) ||
         installedVersionCode < 1 ||
-        tagName !== `v${installedVersionCode}`) {
-      throw new HttpsError("invalid-argument", "A publicação precisa corresponder exatamente à versão instalada.");
+        tagName !== `v${installedVersionCode}` ||
+        !expectedAssetDigest.startsWith("sha256:")) {
+      throw new HttpsError("invalid-argument", "A publicação precisa corresponder exatamente à versão instalada e ao SHA-256 apresentado.");
     }
 
     const token = githubReleaseToken.value();
@@ -322,8 +324,8 @@ exports.publishTestRelease = onCall(
       asset.name === "app-release.apk" &&
       String(asset.browser_download_url || "").startsWith("https://github.com/")
     );
-    if (!apk) {
-      throw new HttpsError("failed-precondition", "A versão de teste não possui um APK válido para publicar.");
+    if (!apk || apk.digest !== expectedAssetDigest) {
+      throw new HttpsError("failed-precondition", "O APK mudou ou o SHA-256 não corresponde ao arquivo que foi apresentado. Atualize a consulta antes de publicar.");
     }
 
     const releaseEditEndpoint = `https://api.github.com/repos/${githubRepository}/releases/${release.id}`;
@@ -337,8 +339,8 @@ exports.publishTestRelease = onCall(
     }
     const published = await publishResponse.json();
     const retainedAsset = (published.assets || []).find((asset) => asset.id === apk.id);
-    if (published.prerelease !== false || !retainedAsset) {
-      throw new HttpsError("internal", "Não foi possível confirmar a publicação do mesmo APK.");
+    if (published.prerelease !== false || !retainedAsset || retainedAsset.digest !== expectedAssetDigest) {
+      throw new HttpsError("internal", "Não foi possível confirmar a publicação do mesmo APK e SHA-256.");
     }
 
     try {
