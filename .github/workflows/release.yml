@@ -13,11 +13,6 @@ on:
         required: true
         default: "0.1.6"
         type: string
-      test_release:
-        description: "Marque para publicar somente no canal de teste"
-        required: true
-        default: false
-        type: boolean
   push:
     tags:
       - "v[0-9]*"
@@ -48,16 +43,15 @@ jobs:
         env:
           INPUT_TAG_NAME: ${{ inputs.tag_name }}
           INPUT_VERSION_NAME: ${{ inputs.version_name }}
-          INPUT_TEST_RELEASE: ${{ inputs.test_release }}
         run: |
           if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
             TAG_NAME="$INPUT_TAG_NAME"
             VERSION_NAME="$INPUT_VERSION_NAME"
-            IS_TEST="$INPUT_TEST_RELEASE"
+            IS_TEST="true"
           else
             TAG_NAME="$GITHUB_REF_NAME"
             VERSION_NAME="${TAG_NAME#v}"
-            IS_TEST="false"
+            IS_TEST="true"
           fi
           VERSION_CODE="${TAG_NAME#v}"
           if [[ ! "$VERSION_CODE" =~ ^[0-9]+$ ]]; then
@@ -68,11 +62,10 @@ jobs:
             echo "::error::Version name is required."
             exit 1
           fi
-          if [[ "$IS_TEST" == "true" ]]; then
-            UPDATE_CHANNEL="test"
-          else
-            UPDATE_CHANNEL="public"
-          fi
+          # Every signed build starts as a beta prerelease. The owner promotes
+          # this exact release to public from the test admin panel.
+          UPDATE_CHANNEL="test"
+          IS_TEST="true"
           {
             echo "TAG_NAME=$TAG_NAME"
             echo "APP_VERSION_CODE=$VERSION_CODE"
@@ -124,15 +117,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [[ "$IS_TEST" == "true" ]]; then
-            gh release create "$TAG_NAME" app/build/outputs/apk/release/app-release.apk \
-              --prerelease --title "$RELEASE_TITLE" \
-              --notes "Versão de teste do RetroGames $APP_VERSION_NAME."
-          else
-            gh release create "$TAG_NAME" app/build/outputs/apk/release/app-release.apk \
-              --title "$RELEASE_TITLE" \
-              --notes "Versão pública do RetroGames $APP_VERSION_NAME."
-          fi
+          gh release create "$TAG_NAME" app/build/outputs/apk/release/app-release.apk \
+            --prerelease --title "$RELEASE_TITLE" \
+            --notes "Versão de teste do RetroGames $APP_VERSION_NAME."
           echo "RELEASE_DOWNLOAD_URL=https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG_NAME/app-release.apk" >> "$GITHUB_ENV"
           echo "RELEASE_PAGE_URL=https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG_NAME" >> "$GITHUB_ENV"
 
@@ -154,8 +141,8 @@ jobs:
           from google.oauth2 import service_account
 
           service_info = json.loads(os.environ["FIREBASE_SERVICE_ACCOUNT_JSON"])
-          channel = os.environ["UPDATE_CHANNEL"]
-          topic = "retrogames-test" if channel == "test" else "retrogames-public"
+          channel = "test"
+          topic = "retrogames-test"
           credentials = service_account.Credentials.from_service_account_info(
               service_info,
               scopes=["https://www.googleapis.com/auth/firebase.messaging"]
