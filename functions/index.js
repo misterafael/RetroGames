@@ -257,9 +257,7 @@ async function fetchInstalledTestRelease(versionCode) {
   }
   const release = await response.json();
   if (release.draft || release.prerelease !== true || release.tag_name !== tagName) return null;
-  const apk = (release.assets || []).find((asset) =>
-    String(asset.name || "").toLowerCase().endsWith(".apk")
-  );
+  const apk = (release.assets || []).find((asset) => asset.name === "app-release.apk");
   if (!apk) return null;
   return {
     tagName: release.tag_name,
@@ -317,7 +315,7 @@ exports.publishTestRelease = onCall(
       throw new HttpsError("failed-precondition", "Esta versão não está mais aguardando publicação como teste.");
     }
     const apk = (release.assets || []).find((asset) =>
-      String(asset.name || "").toLowerCase().endsWith(".apk") &&
+      asset.name === "app-release.apk" &&
       String(asset.browser_download_url || "").startsWith("https://github.com/")
     );
     if (!apk) {
