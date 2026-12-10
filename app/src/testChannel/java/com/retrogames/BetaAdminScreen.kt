@@ -238,8 +238,7 @@ internal fun BetaAdminScreen(onBack: () -> Unit) {
                     }
                 }
                 item {
-                    Text("CONVITES DE USUÁRIOS PÚBLICOS", color = Color.White, style = MaterialTheme.typography.titleSmall)
-                    Text("O link público será separado dos convites de administradores de teste.", color = Color.LightGray)
+                    Text("CONVITES DE ADMINISTRADORES DE TESTE", color = Color.White, style = MaterialTheme.typography.titleSmall)
                 }
                 item {
                     Text("Enviar convite por e-mail", color = Color.White, style = MaterialTheme.typography.titleSmall)
