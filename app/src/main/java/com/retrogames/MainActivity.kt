@@ -153,28 +153,7 @@ private fun RetroGamesApp() {
     }
 }
 
-@Composable
-private fun OwnerAdminHome(onSignOut: () -> Unit, onBack: () -> Unit) {
-    Surface(Modifier.fillMaxSize(), color = Color(0xFF10131C)) {
-        Column(
-            Modifier.fillMaxSize().padding(24.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text("RETROGAMES", color = Color(0xFF72E0B5), fontSize = 13.sp,
-                fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
-            Text("Acesso do proprietário confirmado", color = Color.White,
-                fontSize = 21.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(top = 18.dp))
-            Text("A autenticação e a verificação do proprietário foram concluídas. A área de convites e aprovação de administradores será adicionada na próxima etapa.",
-                color = Color(0xFFB8C0D4), modifier = Modifier.padding(top = 14.dp))
-            Button(onClick = onSignOut, modifier = Modifier.fillMaxWidth().padding(top = 22.dp)) {
-                Text("Sair da conta administrativa")
-            }
-            TextButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text("Voltar") }
-        }
-    }
-}
+
 
 @Composable
 private fun PlatformSelectionScreen(
