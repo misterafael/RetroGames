@@ -13,9 +13,6 @@ on:
         required: true
         default: "0.1.6"
         type: string
-  push:
-    tags:
-      - "v[0-9]*"
 
 permissions:
   contents: write
@@ -44,15 +41,8 @@ jobs:
           INPUT_TAG_NAME: ${{ inputs.tag_name }}
           INPUT_VERSION_NAME: ${{ inputs.version_name }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
-            TAG_NAME="$INPUT_TAG_NAME"
-            VERSION_NAME="$INPUT_VERSION_NAME"
-            IS_TEST="true"
-          else
-            TAG_NAME="$GITHUB_REF_NAME"
-            VERSION_NAME="${TAG_NAME#v}"
-            IS_TEST="true"
-          fi
+          TAG_NAME="$INPUT_TAG_NAME"
+          VERSION_NAME="$INPUT_VERSION_NAME"
           VERSION_CODE="${TAG_NAME#v}"
           if [[ ! "$VERSION_CODE" =~ ^[0-9]+$ ]]; then
             echo "::error::The release tag must look like v7, v8, and so on."
@@ -62,8 +52,7 @@ jobs:
             echo "::error::Version name is required."
             exit 1
           fi
-          # Every signed build starts as a beta prerelease. The owner promotes
-          # this exact release to public from the test admin panel.
+          # Manual runs create a signed test-channel release only.
           UPDATE_CHANNEL="test"
           IS_TEST="true"
           {
