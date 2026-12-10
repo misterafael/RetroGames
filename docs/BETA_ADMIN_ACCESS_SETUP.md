@@ -25,6 +25,36 @@ A função `createBetaInvite` agora gera um link de entrada do Firebase Authenti
 
 O link autentica o e-mail convidado, mas não concede `betaAdmin`. A pessoa ainda precisa solicitar acesso e aguardar sua aprovação.
 
+## Publicação da versão testada para o público
+
+O painel administrativo do canal de teste consulta a release de teste mais recente que ainda está marcada como pré-lançamento e contém um APK. Ao confirmar **Publicar para todos**, a Cloud Function:
+
+1. Confere novamente que a release selecionada ainda é uma versão de teste e contém o APK.
+2. Atualiza somente o estado da mesma release no GitHub de pré-lançamento para pública, sem compilar, substituir ou reenviar o APK.
+3. Mantém a mesma tag, arquivo APK, assinatura, código/nome de versão e notas da release.
+4. Registra a publicação na coleção privada `publicReleases`.
+5. Envia uma notificação FCM ao tópico `retrogames-public` logo após a publicação.
+
+O app público consulta as releases estáveis ao abrir pelo aviso, portanto a notificação abre o aplicativo para buscar a mesma versão que acabou de ser liberada. A entrega do FCM depende da conectividade e das permissões de notificação de cada aparelho; o envio pelo servidor é imediato, mas a chegada pode variar.
+
+### Permissão necessária para publicar
+
+Crie um token do GitHub com acesso somente ao repositório `misterafael/RetroGames` e permissão **Contents: Read and write**. Configure-o como segredo do Firebase Functions:
+
+```bash
+firebase functions:secrets:set RETROGAMES_GITHUB_TOKEN
+```
+
+Informe o token no prompt seguro do Firebase CLI e depois implante as Functions:
+
+```bash
+firebase deploy --only functions
+```
+
+A Function `publishTestRelease` usa esse segredo para promover a release existente. Não coloque o token no aplicativo Android, no repositório ou em arquivos de configuração.
+
+A publicação só ficará operacional depois que o segredo for configurado e as Functions forem implantadas. O botão do painel consulta a versão, mas não deve ser usado para publicação real antes dessa configuração.
+
 ## Configuração necessária no Firebase
 
 Projeto Firebase: `retrogames-30f92`.
@@ -42,7 +72,8 @@ Projeto Firebase: `retrogames-30f92`.
 - O source set `publicChannel` contém somente uma tela vazia de destino; o APK público não empacota a interface administrativa nem os textos do painel.
 - O menu de administração também é condicionado a `BuildConfig.UPDATE_CHANNEL == "test"`.
 - A workflow de validação compila separadamente os APKs debug dos canais público e de teste.
-- A tela administrativa permite autenticação do proprietário, criar convites e aprovar, recusar ou revogar solicitações/acessos.
+- A tela administrativa permite autenticação do proprietário, consultar e publicar a release de teste existente, criar convites e aprovar, recusar ou revogar solicitações/acessos.
+- O envio de notificação pública ocorre pela Function após a promoção da release; o fluxo não recompila nem troca o APK.
 
 **Ainda não é uma implantação operacional completa:** o fluxo Android de abrir o link recebido pelo convidado, concluir autenticação por link e chamar `requestBetaAccess` precisa ser integrado, e o domínio de App Links/SHA-256 precisa ser configurado no Firebase. O backend, as regras e a extensão de e-mail também precisam ser implantados/configurados no projeto Firebase. Até essas etapas serem concluídas, não envie convites reais nem considere o beta ativo.
 
