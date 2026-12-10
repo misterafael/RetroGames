@@ -29,7 +29,7 @@ O link autentica o e-mail convidado, mas não concede `betaAdmin`. A pessoa aind
 
 O painel administrativo do canal de teste consulta a release de teste mais recente que ainda está marcada como pré-lançamento e contém um APK. Ao confirmar **Publicar para todos**, a Cloud Function:
 
-1. Confere novamente que a release selecionada ainda é uma versão de teste e contém o APK.
+1. Confere novamente que a tag corresponde ao versionCode instalado, que a release ainda é uma versão de teste e que contém o APK.
 2. Atualiza somente o estado da mesma release no GitHub de pré-lançamento para pública, sem compilar, substituir ou reenviar o APK.
 3. Mantém a mesma tag, arquivo APK, assinatura, código/nome de versão e notas da release.
 4. Registra a publicação na coleção privada `publicReleases`.
