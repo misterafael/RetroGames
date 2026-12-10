@@ -288,7 +288,7 @@ exports.publishTestRelease = onCall(
     const tagName = String(request.data && request.data.tagName || "").trim();
     const installedVersionCode = Number(request.data && request.data.versionCode);
     const expectedAssetDigest = String(request.data && request.data.assetDigest || "").trim();
-    if (!/^v\\d+$/.test(tagName) ||
+    if (!/^v\d+$/.test(tagName) ||
         !Number.isSafeInteger(installedVersionCode) ||
         installedVersionCode < 1 ||
         tagName !== `v${installedVersionCode}` ||
