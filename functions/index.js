@@ -8,6 +8,8 @@ initializeApp();
 
 const db = getFirestore();
 const ownerEmail = defineString("RETROGAMES_OWNER_EMAIL");
+const inviteContinueUrl = defineString("RETROGAMES_INVITE_CONTINUE_URL");
+const mailFrom = defineString("RETROGAMES_MAIL_FROM");
 
 function requireVerifiedUser(request) {
   if (!request.auth) {
@@ -57,6 +59,15 @@ exports.createBetaInvite = onCall(async (request) => {
     throw new HttpsError("already-exists", "Já existe um convite ou acesso ativo para este e-mail.");
   }
 
+  const continueUrl = String(inviteContinueUrl.value() || "").trim();
+  const from = String(mailFrom.value() || "").trim();
+  if (!continueUrl || !/^https:\/\//i.test(continueUrl) || !from) {
+    throw new HttpsError(
+      "failed-precondition",
+      "Configure RETROGAMES_INVITE_CONTINUE_URL e RETROGAMES_MAIL_FROM antes de enviar convites."
+    );
+  }
+
   const invitation = await db.collection("betaInvitations").add({
     email,
     status: "invited",
@@ -68,7 +79,35 @@ exports.createBetaInvite = onCall(async (request) => {
     reviewedAt: null
   });
 
-  return { invitationId: invitation.id, status: "invited" };
+  try {
+    const actionLink = await getAuth().generateSignInWithEmailLink(email, {
+      url: new URL(`?invitationId=${encodeURIComponent(invitation.id)}`, continueUrl).toString(),
+      handleCodeInApp: true,
+      android: {
+        packageName: "com.retrogames",
+        installApp: true,
+        minimumVersion: "1"
+      }
+    });
+    const safeLink = actionLink.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+    await db.collection("mail").add({
+      to: [email],
+      from,
+      message: {
+        subject: "Seu convite para testar o RetroGames",
+        text: `Você recebeu um convite para participar dos testes administrativos do RetroGames. Abra este link, entre com o e-mail convidado e solicite autorização do administrador principal: ${actionLink} O convite não libera acesso automaticamente.`,
+        html: `<p>Você recebeu um convite para participar dos testes administrativos do RetroGames.</p><p><a href="${safeLink}">Abrir convite do RetroGames</a></p><p>Depois de confirmar seu e-mail, solicite autorização. O convite não libera acesso automaticamente.</p>`
+      }
+    });
+  } catch (error) {
+    await invitation.ref.update({
+      status: "email_failed",
+      emailError: String(error && error.message || error).slice(0, 300)
+    });
+    throw new HttpsError("internal", "Não foi possível enviar o convite por e-mail. Verifique a configuração de envio.");
+  }
+
+  return { invitationId: invitation.id, status: "invited", emailQueued: true };
 });
 
 // O link/convite não concede acesso. A pessoa precisa entrar com o mesmo
