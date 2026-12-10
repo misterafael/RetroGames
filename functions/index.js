@@ -341,17 +341,21 @@ exports.publishTestRelease = onCall(
       throw new HttpsError("internal", "Não foi possível confirmar a publicação do mesmo APK.");
     }
 
-    await db.collection("publicReleases").doc(tagName).set({
-      tagName,
-      versionName: String(release.name || tagName).replace(/^RetroGames\s+/i, ""),
-      assetName: apk.name,
-      assetId: apk.id,
-      assetDigest: apk.digest || null,
-      downloadUrl: apk.browser_download_url,
-      releaseUrl: published.html_url || release.html_url,
-      publishedBy: request.auth.uid,
-      publishedAt: FieldValue.serverTimestamp()
-    });
+    try {
+      await db.collection("publicReleases").doc(tagName).set({
+        tagName,
+        versionName: String(release.name || tagName).replace(/^RetroGames\s+/i, ""),
+        assetName: apk.name,
+        assetId: apk.id,
+        assetDigest: apk.digest || null,
+        downloadUrl: apk.browser_download_url,
+        releaseUrl: published.html_url || release.html_url,
+        publishedBy: request.auth.uid,
+        publishedAt: FieldValue.serverTimestamp()
+      });
+    } catch (error) {
+      console.error("Could not write public release audit record", error);
+    }
 
     let notificationSent = false;
     try {
