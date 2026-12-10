@@ -21,6 +21,10 @@ object RetroGamesAuth {
     fun isCurrentEmailVerified(): Boolean =
         auth.currentUser?.isEmailVerified == true
 
+    // UI convenience check only; Firestore Rules remain the security boundary.
+    fun isConfiguredOwner(): Boolean =
+        auth.currentUser?.uid == "BACzp7P0sBaQ6uzhxaVsPUAsbw33"
+
     fun signIn(email: String, password: String): Task<AuthResult> =
         auth.signInWithEmailAndPassword(email.trim(), password)
 
