@@ -38,6 +38,14 @@ private data class BetaInvitationRow(
     val status: String
 )
 
+private data class BetaTestRelease(
+    val tagName: String,
+    val versionName: String,
+    val notes: String,
+    val assetName: String,
+    val assetDigest: String
+)
+
 @Composable
 internal fun BetaAdminScreen(onBack: () -> Unit) {
     val auth = remember { FirebaseAuth.getInstance() }
@@ -49,9 +57,40 @@ internal fun BetaAdminScreen(onBack: () -> Unit) {
     var signedIn by remember { mutableStateOf(auth.currentUser != null) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("Área restrita da versão de teste.") }
+    var latestTestRelease by remember { mutableStateOf<BetaTestRelease?>(null) }
+    var loadingTestRelease by remember { mutableStateOf(false) }
+    var publishingTestRelease by remember { mutableStateOf(false) }
+    var publishMessage by remember { mutableStateOf("") }
     val invitations = remember { mutableStateListOf<BetaInvitationRow>() }
 
+    fun loadLatestTestRelease() {
+        loadingTestRelease = true
+        functions.getHttpsCallable("getLatestTestRelease").call()
+            .addOnCompleteListener { task ->
+                loadingTestRelease = false
+                if (task.isSuccessful) {
+                    val payload = task.result?.data as? Map<*, *>
+                    val release = payload?.get("release") as? Map<*, *>
+                    latestTestRelease = release?.let {
+                        BetaTestRelease(
+                            tagName = it["tagName"]?.toString().orEmpty(),
+                            versionName = it["versionName"]?.toString().orEmpty(),
+                            notes = it["notes"]?.toString().orEmpty(),
+                            assetName = it["assetName"]?.toString().orEmpty(),
+                            assetDigest = it["assetDigest"]?.toString().orEmpty()
+                        )
+                    }
+                    if (latestTestRelease == null) {
+                        publishMessage = "Nenhuma versão de teste aguardando publicação foi encontrada."
+                    }
+                } else {
+                    publishMessage = "Não foi possível consultar a versão de teste. Verifique a implantação do Firebase."
+                }
+            }
+    }
+
     LaunchedEffect(signedIn) {
+        if (signedIn) loadLatestTestRelease()
         val user = auth.currentUser
         if (signedIn && user != null) {
             user.reload().addOnCompleteListener { result ->
@@ -133,6 +172,75 @@ internal fun BetaAdminScreen(onBack: () -> Unit) {
                     ) { Text(if (busy) "Entrando..." else "Entrar como administrador") }
                 }
             } else {
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF1B2030))
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                            Text("PUBLICAR VERSÃO PÚBLICA", color = Color(0xFF72E0B5), style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Publique exatamente o APK da versão de teste selecionada. O arquivo não será recompilado nem substituído; apenas a mesma versão será liberada para o público.",
+                                color = Color.LightGray
+                            )
+                            if (loadingTestRelease) {
+                                Text("Consultando a versão de teste...", color = Color.LightGray)
+                            } else {
+                                val release = latestTestRelease
+                                if (release != null) {
+                                    Text("Versão testada: ${release.versionName} (${release.tagName})", color = Color.White)
+                                    Text("Arquivo: ${release.assetName}", color = Color.LightGray)
+                                    if (release.assetDigest.isNotBlank()) {
+                                        Text("SHA-256 / digest: ${release.assetDigest}", color = Color.LightGray)
+                                    }
+                                    if (release.notes.isNotBlank()) {
+                                        Text(release.notes.take(500), color = Color.LightGray)
+                                    }
+                                    Button(
+                                        enabled = !busy && !publishingTestRelease,
+                                        onClick = {
+                                            publishingTestRelease = true
+                                            publishMessage = "Publicando a versão testada..."
+                                            functions.getHttpsCallable("publishTestRelease")
+                                                .call(mapOf("tagName" to release.tagName))
+                                                .addOnCompleteListener { task ->
+                                                    publishingTestRelease = false
+                                                    if (task.isSuccessful) {
+                                                        val result = task.result?.data as? Map<*, *>
+                                                        val notified = result?.get("notificationSent") == true
+                                                        publishMessage = if (notified) {
+                                                            "Versão ${release.versionName} publicada. Notificação enviada aos usuários públicos."
+                                                        } else {
+                                                            "Versão ${release.versionName} publicada, mas o aviso não foi enviado. Verifique o Firebase Cloud Messaging."
+                                                        }
+                                                        latestTestRelease = null
+                                                    } else {
+                                                        publishMessage = "Não foi possível publicar: ${task.exception?.localizedMessage ?: "verifique o Firebase"}"
+                                                    }
+                                                }
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(if (publishingTestRelease) "Publicando..." else "Publicar para todos")
+                                    }
+                                } else {
+                                    Text("Nenhuma versão de teste disponível para publicação.", color = Color.LightGray)
+                                }
+                            }
+                            TextButton(
+                                enabled = !loadingTestRelease && !publishingTestRelease,
+                                onClick = { loadLatestTestRelease() }
+                            ) { Text("Atualizar versão disponível") }
+                            if (publishMessage.isNotBlank()) {
+                                Text(publishMessage, color = Color(0xFFFFC857))
+                            }
+                        }
+                    }
+                }
+                item {
+                    Text("CONVITES DE USUÁRIOS PÚBLICOS", color = Color.White, style = MaterialTheme.typography.titleSmall)
+                    Text("O link público será separado dos convites de administradores de teste.", color = Color.LightGray)
+                }
                 item {
                     Text("Enviar convite por e-mail", color = Color.White, style = MaterialTheme.typography.titleSmall)
                     OutlinedTextField(inviteEmail, { inviteEmail = it }, Modifier.fillMaxWidth(), label = { Text("E-mail do convidado") }, singleLine = true)
