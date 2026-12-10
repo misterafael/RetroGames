@@ -52,6 +52,8 @@ fun AdminLoginScreen(
             loading = false
             if (!task.isSuccessful) {
                 message = task.exception?.localizedMessage ?: "Não foi possível atualizar a conta."
+            } else if (!RetroGamesAuth.isConfiguredOwner()) {
+                message = "Esta conta não é a conta proprietária autorizada."
             } else if (RetroGamesAuth.isCurrentEmailVerified()) {
                 message = ""
                 onVerifiedOwner()
