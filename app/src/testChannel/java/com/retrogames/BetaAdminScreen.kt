@@ -67,7 +67,7 @@ internal fun BetaAdminScreen(onBack: () -> Unit) {
 
     fun loadLatestTestRelease() {
         loadingTestRelease = true
-        functions.getHttpsCallable("getLatestTestRelease").call()
+        functions.getHttpsCallable("getInstalledTestRelease").call(mapOf("versionCode" to BuildConfig.VERSION_CODE))
             .addOnCompleteListener { task ->
                 loadingTestRelease = false
                 if (task.isSuccessful) {
@@ -83,7 +83,7 @@ internal fun BetaAdminScreen(onBack: () -> Unit) {
                         )
                     }
                     if (latestTestRelease == null) {
-                        publishMessage = "Nenhuma versão de teste aguardando publicação foi encontrada."
+                        publishMessage = "A versão instalada não está disponível como teste para publicação."
                     }
                 } else {
                     publishMessage = "Não foi possível consultar a versão de teste. Verifique a implantação do Firebase."
@@ -182,15 +182,15 @@ internal fun BetaAdminScreen(onBack: () -> Unit) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                             Text("PUBLICAR VERSÃO PÚBLICA", color = Color(0xFF72E0B5), style = MaterialTheme.typography.titleSmall)
                             Text(
-                                "Publique exatamente o APK da versão de teste selecionada. O arquivo não será recompilado nem substituído; apenas a mesma versão será liberada para o público.",
+                                "Publique exatamente o APK de teste instalado neste aparelho. O sistema não escolherá uma versão anterior ou posterior, nem recompilará ou substituirá o arquivo.",
                                 color = Color.LightGray
                             )
                             if (loadingTestRelease) {
-                                Text("Consultando a versão de teste...", color = Color.LightGray)
+                                Text("Consultando a versão de teste instalada neste aparelho...", color = Color.LightGray)
                             } else {
                                 val release = latestTestRelease
                                 if (release != null) {
-                                    Text("Versão testada: ${release.versionName} (${release.tagName})", color = Color.White)
+                                    Text("Versão instalada e testada: ${release.versionName} (${release.tagName})", color = Color.White)
                                     Text("Arquivo: ${release.assetName}", color = Color.LightGray)
                                     if (release.assetDigest.isNotBlank()) {
                                         Text("SHA-256 / digest: ${release.assetDigest}", color = Color.LightGray)
@@ -248,13 +248,13 @@ internal fun BetaAdminScreen(onBack: () -> Unit) {
                                         )
                                     }
                                 } else {
-                                    Text("Nenhuma versão de teste disponível para publicação.", color = Color.LightGray)
+                                    Text("A versão instalada não está disponível como teste para publicação.", color = Color.LightGray)
                                 }
                             }
                             TextButton(
                                 enabled = !loadingTestRelease && !publishingTestRelease,
                                 onClick = { loadLatestTestRelease() }
-                            ) { Text("Atualizar versão disponível") }
+                            ) { Text("Atualizar versão instalada") }
                             if (publishMessage.isNotBlank()) {
                                 Text(publishMessage, color = Color(0xFFFFC857))
                             }
