@@ -11,6 +11,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -79,6 +80,8 @@ private fun RetroGamesApp() {
     var storageReady by remember { mutableStateOf(false) }
     var selectedGameForPlayer by remember { mutableStateOf<GameEntry?>(null) }
     var selectedPlatformId by remember { mutableStateOf<String?>(null) }
+    var showAdminLogin by remember { mutableStateOf(false) }
+    var showAdminHome by remember { mutableStateOf(false) }
 
     // Usa automaticamente o destino já configurado. Em instalações novas,
     // cria a estrutura interna sem pedir que a pessoa escolha ou gerencie pastas.
@@ -108,6 +111,16 @@ private fun RetroGamesApp() {
                 Text("Preparando o RetroGames...", color = Color.White)
             }
         }
+    } else if (showAdminHome) {
+        OwnerAdminHome(
+            onSignOut = { RetroGamesAuth.signOut(); showAdminHome = false },
+            onBack = { showAdminHome = false }
+        )
+    } else if (showAdminLogin) {
+        AdminLoginScreen(
+            onVerifiedOwner = { showAdminLogin = false; showAdminHome = true },
+            onBack = { showAdminLogin = false }
+        )
     } else if (selectedGameForPlayer != null) {
         val game = selectedGameForPlayer!!
         val route = InAppPlayerRouteResolver.resolve(context, game.name, selectedPlatformId)
@@ -133,7 +146,33 @@ private fun RetroGamesApp() {
             )
         }
     } else {
-        RetroGamesHome(onLaunchGame = { selectedGameForPlayer = it; selectedPlatformId = null })
+        RetroGamesHome(
+            onLaunchGame = { selectedGameForPlayer = it; selectedPlatformId = null },
+            onOpenAdmin = { showAdminLogin = true }
+        )
+    }
+}
+
+@Composable
+private fun OwnerAdminHome(onSignOut: () -> Unit, onBack: () -> Unit) {
+    Surface(Modifier.fillMaxSize(), color = Color(0xFF10131C)) {
+        Column(
+            Modifier.fillMaxSize().padding(24.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text("RETROGAMES", color = Color(0xFF72E0B5), fontSize = 13.sp,
+                fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+            Text("Acesso do proprietário confirmado", color = Color.White,
+                fontSize = 21.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 18.dp))
+            Text("A autenticação e a verificação do proprietário foram concluídas. A área de convites e aprovação de administradores será adicionada na próxima etapa.",
+                color = Color(0xFFB8C0D4), modifier = Modifier.padding(top = 14.dp))
+            Button(onClick = onSignOut, modifier = Modifier.fillMaxWidth().padding(top = 22.dp)) {
+                Text("Sair da conta administrativa")
+            }
+            TextButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text("Voltar") }
+        }
     }
 }
 
@@ -395,7 +434,7 @@ private fun StorageSummaryCard(title: String, count: Int, modifier: Modifier = M
     }
 }
 @Composable
-private fun RetroGamesHome(onLaunchGame: (GameEntry) -> Unit) {
+private fun RetroGamesHome(onLaunchGame: (GameEntry) -> Unit, onOpenAdmin: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var refreshToken by remember { mutableStateOf(0) }
@@ -405,6 +444,7 @@ private fun RetroGamesHome(onLaunchGame: (GameEntry) -> Unit) {
     var catalogLoading by remember { mutableStateOf(false) }
     var downloadingSlug by remember { mutableStateOf<String?>(null) }
     var downloadStatus by remember { mutableStateOf("") }
+    var logoTapCount by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(searchQuery) {
         val query = searchQuery.trim()
@@ -444,8 +484,17 @@ private fun RetroGamesHome(onLaunchGame: (GameEntry) -> Unit) {
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item {
-                Text("RETROGAMES", color = Color(0xFF72E0B5), fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+                Text(
+                    "RETROGAMES", color = Color(0xFF72E0B5), fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold, letterSpacing = 3.sp,
+                    modifier = Modifier.clickable {
+                        logoTapCount++
+                        if (logoTapCount >= 7) {
+                            logoTapCount = 0
+                            onOpenAdmin()
+                        }
+                    }
+                )
             }
             item {
                 OutlinedTextField(
