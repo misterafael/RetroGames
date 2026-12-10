@@ -8,7 +8,7 @@ service cloud.firestore {
     // Owner authorization is enforced by Firestore, never by a client-side flag.
     function isOwner() {
       return signedIn()
-        && request.auth.token.email == 'trock.rafael@gmail.com'
+        && request.auth.uid == 'REPLACE_WITH_OWNER_FIREBASE_UID'
         && request.auth.token.email_verified == true;
     }
 
