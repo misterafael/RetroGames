@@ -33,7 +33,7 @@ private data class AvailableUpdate(
 )
 
 @Composable
-fun AppUpdateChecker(startDownloadOnOpen: Boolean = false) {
+fun AppUpdateChecker(startDownloadOnOpen: Boolean = false, effectiveChannel: String? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var update by remember { mutableStateOf<AvailableUpdate?>(null) }
@@ -43,8 +43,14 @@ fun AppUpdateChecker(startDownloadOnOpen: Boolean = false) {
     var downloading by remember { mutableStateOf(false) }
     var dismissed by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        update = withContext(Dispatchers.IO) { fetchAvailableUpdate(context.packageName, context.packageManager) }
+    LaunchedEffect(effectiveChannel) {
+        if (effectiveChannel == null) {
+            checking = false
+            return@LaunchedEffect
+        }
+        update = withContext(Dispatchers.IO) {
+            fetchAvailableUpdate(context.packageName, context.packageManager, effectiveChannel)
+        }
         checking = false
         val available = update
         if (startDownloadOnOpen && available != null) {
@@ -125,7 +131,7 @@ fun AppUpdateChecker(startDownloadOnOpen: Boolean = false) {
     }
 }
 
-private fun fetchAvailableUpdate(packageName: String, packageManager: android.content.pm.PackageManager): AvailableUpdate? {
+private fun fetchAvailableUpdate(packageName: String, packageManager: android.content.pm.PackageManager, effectiveChannel: String): AvailableUpdate? {
     val connection = (URL("https://api.github.com/repos/misterafael/RetroGames/releases?per_page=20").openConnection() as HttpURLConnection)
     return try {
         connection.connectTimeout = 10000
@@ -134,7 +140,7 @@ private fun fetchAvailableUpdate(packageName: String, packageManager: android.co
         connection.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
         if (connection.responseCode != HttpURLConnection.HTTP_OK) return null
         val releases = JSONArray(connection.inputStream.bufferedReader().use { it.readText() })
-        val wantsTest = BuildConfig.UPDATE_CHANNEL == "test"
+        val wantsTest = effectiveChannel == "test"
         var json: JSONObject? = null
         for (index in 0 until releases.length()) {
             val candidate = releases.optJSONObject(index) ?: continue
