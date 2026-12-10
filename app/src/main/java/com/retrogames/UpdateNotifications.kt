@@ -150,7 +150,7 @@ class UpdateApkDownloadWorker(context: Context, params: WorkerParameters) : Coro
                     throw IllegalStateException("HTTP ${connection.responseCode}")
                 }
                 val length = connection.contentLengthLong
-                require(length in 1..(300L * 1024L * 1024L)) { "Tamanho de APK inválido" }
+                require(length in 1L..(300L * 1024L * 1024L)) { "Tamanho de APK inválido" }
                 var total = 0L
                 connection.inputStream.use { input ->
                     temporary.outputStream().use { output ->
