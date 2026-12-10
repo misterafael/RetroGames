@@ -1,9 +1,6 @@
 name: Publish signed Android releases
 
 on:
-  workflow_run:
-    workflows: ["Android Build"]
-    types: [completed]
   workflow_dispatch:
     inputs:
       tag_name:
@@ -24,16 +21,11 @@ on:
 
 permissions:
   contents: write
-  actions: read
 
 
 jobs:
   release:
-    if: >-
-      (github.event_name == 'workflow_run' &&
-       github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.head_branch == 'main') ||
-      github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch'
     name: Build test and public APKs
     runs-on: ubuntu-latest
     steps:
