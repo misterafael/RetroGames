@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Build
 import androidx.activity.ComponentActivity
+import androidx.lifecycle.lifecycleScope
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -45,20 +46,30 @@ private val storageCategories = listOf(
 )
 
 class MainActivity : ComponentActivity() {
+    private val effectiveUpdateChannel = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         BuiltInEngineRegistration.register(applicationContext)
         BuiltInEngineRegistration.register(applicationContext)
         val openedFromUpdateNotification = intent?.action == "OPEN_RETROGAMES_UPDATE"
         CoreCatalogBackgroundSync.scheduleIfConfigured(applicationContext)
-        val updateTopic = if (BuildConfig.UPDATE_CHANNEL == "test") "retrogames-test" else "retrogames-public"
         val updatePreferences = getSharedPreferences("retrogames_updates", MODE_PRIVATE)
-        val previousTopic = updatePreferences.getString("update_topic", null)
-        if (previousTopic != null && previousTopic != updateTopic) {
-            FirebaseMessaging.getInstance().unsubscribeFromTopic(previousTopic)
+        lifecycleScope.launch {
+            val resolvedChannel = withContext(Dispatchers.IO) {
+                resolveInstalledReleaseChannel(applicationContext)
+            }
+            effectiveUpdateChannel.value = resolvedChannel
+            if (resolvedChannel != null) {
+                val updateTopic = if (resolvedChannel == "test") "retrogames-test" else "retrogames-public"
+                val previousTopic = updatePreferences.getString("update_topic", null)
+                if (previousTopic != null && previousTopic != updateTopic) {
+                    FirebaseMessaging.getInstance().unsubscribeFromTopic(previousTopic)
+                }
+                FirebaseMessaging.getInstance().subscribeToTopic(updateTopic)
+                updatePreferences.edit().putString("update_topic", updateTopic).apply()
+            }
         }
-        FirebaseMessaging.getInstance().subscribeToTopic(updateTopic)
-        updatePreferences.edit().putString("update_topic", updateTopic).apply()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 4101)
@@ -67,13 +78,19 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = darkColorScheme(
                 primary = Color(0xFF72E0B5), secondary = Color(0xFFFFC857),
                 background = Color(0xFF10131C), surface = Color(0xFF1B2030)
-            )) { RetroGamesApp(); AppUpdateChecker(startDownloadOnOpen = openedFromUpdateNotification) }
+            )) {
+                RetroGamesApp(effectiveUpdateChannel.value)
+                AppUpdateChecker(
+                    startDownloadOnOpen = openedFromUpdateNotification,
+                    effectiveChannel = effectiveUpdateChannel.value
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun RetroGamesApp() {
+private fun RetroGamesApp(effectiveChannel: String?) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("retrogames_storage", 0) }
     var storageReady by remember { mutableStateOf(false) }
@@ -133,12 +150,12 @@ private fun RetroGamesApp() {
                 onBack = { selectedGameForPlayer = null; selectedPlatformId = null }
             )
         }
-    } else if (showBetaAdmin && BuildConfig.UPDATE_CHANNEL == "test") {
+    } else if (showBetaAdmin && effectiveChannel == "test") {
         BetaAdminScreen(onBack = { showBetaAdmin = false })
     } else {
         RetroGamesHome(
             onLaunchGame = { selectedGameForPlayer = it; selectedPlatformId = null },
-            onOpenBetaAdmin = if (BuildConfig.UPDATE_CHANNEL == "test") ({ showBetaAdmin = true }) else null
+            onOpenBetaAdmin = if (effectiveChannel == "test") ({ showBetaAdmin = true }) else null
         )
     }
 }
