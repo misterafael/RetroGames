@@ -1,0 +1,39 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner() {
+      return signedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == "trock.rafael@gmail.com";
+    }
+
+    function isBetaAdmin() {
+      return signedIn() && request.auth.token.betaAdmin == true;
+    }
+
+    // Convites: somente o proprietário administra. O convidado pode
+    // consultar apenas o convite associado ao próprio e-mail verificado.
+    match /betaInvitations/{invitationId} {
+      allow read: if isOwner()
+        || (signedIn()
+          && request.auth.token.email_verified == true
+          && resource.data.email == request.auth.token.email);
+      allow write: if false;
+    }
+
+    // O estado de acesso é administrado exclusivamente pelas Cloud Functions.
+    match /betaAccess/{userId} {
+      allow read: if isOwner() || (isBetaAdmin() && request.auth.uid == userId);
+      allow write: if false;
+    }
+
+    // Nenhuma outra coleção fica pública por padrão.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

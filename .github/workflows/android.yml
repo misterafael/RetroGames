@@ -2,9 +2,9 @@ name: Android Build
 
 on:
   push:
-    branches: [ "main", "feature/in-app-emulation-foundation", "feature/automatic-core-discovery" ]
+    branches: [ "main", "feature/in-app-emulation-foundation", "feature/automatic-core-discovery", "feature/beta-admin-approval-security" ]
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "feature/automatic-core-discovery" ]
   workflow_dispatch:
 
 permissions:
@@ -91,15 +91,28 @@ jobs:
           print(f"Debug APK version aligned to test release: {code} ({name})")
           PY
 
+      - name: Validate Firebase Functions syntax
+        run: node --check functions/index.js
+
       - name: Run core package policy tests
         run: gradle testDebugUnitTest
 
       - name: Build debug APK
         run: gradle assembleDebug
 
-      - name: Upload APK
+      - name: Upload public-channel debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: RetroGames-debug
+          name: RetroGames-public-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - name: Build test-channel debug APK
+        run: gradle assembleDebug -PupdateChannel=test
+
+      - name: Upload test-channel debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: RetroGames-test-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error

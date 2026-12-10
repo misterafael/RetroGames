@@ -6,6 +6,7 @@ plugins {
 }
 
 android {
+    sourceSets.getByName("main").java.srcDir("src/${providers.gradleProperty("updateChannel").orElse("public").get()}Channel/java")
     namespace = "com.retrogames"
     compileSdk = 35
     ndkVersion = "27.2.12479018"
@@ -57,7 +58,12 @@ android {
 }
 dependencies {
     // Firebase Messaging 26.x requires Android API 24. Keep 25.1.3 to preserve minSdk 23.
-    implementation("com.google.firebase:firebase-messaging:25.1.3")
+    implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
+    implementation("com.google.firebase:firebase-messaging")
+    // Authentication, Firestore and callable Functions are used only by the test-channel admin screen.
+    implementation("com.google.firebase:firebase-auth")
+    implementation("com.google.firebase:firebase-firestore")
+    implementation("com.google.firebase:firebase-functions")
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.compose.ui:ui")

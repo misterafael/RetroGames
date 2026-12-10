@@ -1,0 +1,16 @@
+{
+  "name": "retrogames-admin-functions",
+  "private": true,
+  "description": "Server-side invitation and approval workflow for RetroGames beta administrators.",
+  "engines": {
+    "node": "20"
+  },
+  "main": "index.js",
+  "scripts": {
+    "lint": "node --check index.js"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.2",
+    "firebase-functions": "^6.2.1"
+  }
+}
