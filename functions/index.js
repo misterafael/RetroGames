@@ -286,8 +286,12 @@ exports.publishTestRelease = onCall(
   async (request) => {
     requireOwner(request);
     const tagName = String(request.data && request.data.tagName || "").trim();
-    if (!/^v\d+$/.test(tagName)) {
-      throw new HttpsError("invalid-argument", "Identificador de versão inválido.");
+    const installedVersionCode = Number(request.data && request.data.versionCode);
+    if (!/^v\d+$/.test(tagName) ||
+        !Number.isSafeInteger(installedVersionCode) ||
+        installedVersionCode < 1 ||
+        tagName !== `v${installedVersionCode}`) {
+      throw new HttpsError("invalid-argument", "A publicação precisa corresponder exatamente à versão instalada.");
     }
 
     const token = githubReleaseToken.value();
