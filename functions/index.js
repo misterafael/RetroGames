@@ -288,17 +288,17 @@ exports.publishTestRelease = onCall(
     const tagName = String(request.data && request.data.tagName || "").trim();
     const installedVersionCode = Number(request.data && request.data.versionCode);
     const expectedAssetDigest = String(request.data && request.data.assetDigest || "").trim();
-    if (!/^v\d+$/.test(tagName) ||
+    if (!/^v\\d+$/.test(tagName) ||
         !Number.isSafeInteger(installedVersionCode) ||
         installedVersionCode < 1 ||
         tagName !== `v${installedVersionCode}` ||
-        !expectedAssetDigest.startsWith("sha256:")) {
-      throw new HttpsError("invalid-argument", "A publicação precisa corresponder exatamente à versão instalada e ao SHA-256 apresentado.");
+        !/^sha256:[a-f0-9]{64}$/.test(expectedAssetDigest)) {
+      throw new HttpsError("invalid-argument", "A publicação precisa corresponder à versão instalada e ao SHA-256 apresentado.");
     }
 
     const token = githubReleaseToken.value();
     if (!token) {
-      throw new HttpsError("failed-precondition", "Configure o token de publicação do GitHub no Firebase.");
+      throw new HttpsError("failed-precondition", "Configure RETROGAMES_GITHUB_TOKEN no Firebase com permissão Actions: write.");
     }
 
     const headers = {
@@ -307,91 +307,47 @@ exports.publishTestRelease = onCall(
       "X-GitHub-Api-Version": "2022-11-28",
       "User-Agent": "RetroGames-Publisher"
     };
-    const endpoint = `https://api.github.com/repos/${githubRepository}/releases/tags/${encodeURIComponent(tagName)}`;
-    const currentResponse = await fetch(endpoint, { headers });
-    if (currentResponse.status === 404) {
+    const releaseEndpoint = `https://api.github.com/repos/${githubRepository}/releases/tags/${encodeURIComponent(tagName)}`;
+    const releaseResponse = await fetch(releaseEndpoint, { headers });
+    if (releaseResponse.status === 404) {
       throw new HttpsError("not-found", "A versão de teste selecionada não foi encontrada.");
     }
-    if (!currentResponse.ok) {
+    if (!releaseResponse.ok) {
       throw new HttpsError("unavailable", "Não foi possível validar a versão no GitHub.");
     }
 
-    const release = await currentResponse.json();
-    if (release.draft || release.prerelease !== true || release.tag_name !== tagName) {
-      throw new HttpsError("failed-precondition", "Esta versão não está mais aguardando publicação como teste.");
-    }
-    const apk = (release.assets || []).find((asset) =>
-      asset.name === "app-release.apk" &&
-      String(asset.browser_download_url || "").startsWith("https://github.com/")
-    );
-    if (!apk || apk.digest !== expectedAssetDigest) {
-      throw new HttpsError("failed-precondition", "O APK mudou ou o SHA-256 não corresponde ao arquivo que foi apresentado. Atualize a consulta antes de publicar.");
+    const release = await releaseResponse.json();
+    const apk = (release.assets || []).find((asset) => asset.name === "app-release.apk");
+    if (release.draft || release.prerelease !== true || release.tag_name !== tagName ||
+        !apk || apk.digest !== expectedAssetDigest) {
+      throw new HttpsError("failed-precondition", "A versão de teste ou o SHA-256 do APK mudou. Atualize a consulta antes de publicar.");
     }
 
-    const releaseEditEndpoint = `https://api.github.com/repos/${githubRepository}/releases/${release.id}`;
-    const publishResponse = await fetch(releaseEditEndpoint, {
-      method: "PATCH",
+    const dispatchEndpoint = `https://api.github.com/repos/${githubRepository}/actions/workflows/promote-tested-release.yml/dispatches`;
+    const dispatchResponse = await fetch(dispatchEndpoint, {
+      method: "POST",
       headers: { ...headers, "Content-Type": "application/json" },
-      body: JSON.stringify({ prerelease: false, make_latest: "true" })
-    });
-    if (!publishResponse.ok) {
-      throw new HttpsError("internal", "O GitHub não conseguiu promover esta versão.");
-    }
-    const published = await publishResponse.json();
-    const retainedAsset = (published.assets || []).find((asset) => asset.id === apk.id);
-    if (published.prerelease !== false || !retainedAsset || retainedAsset.digest !== expectedAssetDigest) {
-      throw new HttpsError("internal", "Não foi possível confirmar a publicação do mesmo APK e SHA-256.");
-    }
-
-    try {
-      await db.collection("publicReleases").doc(tagName).set({
-        tagName,
-        versionName: String(release.name || tagName).replace(/^RetroGames\s+/i, ""),
-        assetName: apk.name,
-        assetId: apk.id,
-        assetDigest: apk.digest || null,
-        downloadUrl: apk.browser_download_url,
-        releaseUrl: published.html_url || release.html_url,
-        publishedBy: request.auth.uid,
-        publishedAt: FieldValue.serverTimestamp()
-      });
-    } catch (error) {
-      console.error("Could not write public release audit record", error);
-    }
-
-    let notificationSent = false;
-    try {
-      await getMessaging().send({
-        topic: "retrogames-public",
-        notification: {
-          title: "Nova atualização do RetroGames",
-          body: `Versão ${String(release.name || tagName).replace(/^RetroGames\s+/i, "")} disponível. Toque para baixar.`
-        },
-        data: {
-          channel: "public",
-          version: tagName,
-          download_url: apk.browser_download_url,
-          release_url: published.html_url || release.html_url
-        },
-        android: {
-          priority: "high",
-          notification: {
-            channelId: "retrogames_updates",
-            clickAction: "OPEN_RETROGAMES_UPDATE"
-          }
+      body: JSON.stringify({
+        ref: "main",
+        inputs: {
+          test_tag: tagName,
+          expected_digest: expectedAssetDigest,
+          confirm_publication: "PUBLICAR"
         }
-      });
-      notificationSent = true;
-    } catch (error) {
-      console.error("Public release notification failed", error);
+      })
+    });
+    if (dispatchResponse.status !== 204) {
+      const detail = await dispatchResponse.text();
+      console.error("GitHub release workflow dispatch failed", dispatchResponse.status, detail.slice(0, 500));
+      throw new HttpsError("unavailable", "O GitHub não conseguiu iniciar o fluxo de publicação. Verifique a permissão Actions: write do token.");
     }
 
     return {
-      status: "published",
+      status: "queued",
       tagName,
       assetName: apk.name,
-      assetDigest: apk.digest || null,
-      notificationSent
+      assetDigest: apk.digest,
+      workflow: "promote-tested-release"
     };
   }
 );
