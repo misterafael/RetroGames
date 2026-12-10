@@ -29,9 +29,9 @@ O link autentica o e-mail convidado, mas não concede `betaAdmin`. A pessoa aind
 
 O painel administrativo do canal de teste consulta exclusivamente a release de teste correspondente ao versionCode instalado no aparelho do administrador. Assim, uma versão anterior ou posterior não será escolhida por engano. Ao confirmar **Publicar para todos**, a Cloud Function:
 
-1. Confere novamente que a tag corresponde ao versionCode instalado, que a release ainda é uma versão de teste e que contém o APK.
+1. Confere novamente que a tag corresponde ao versionCode instalado, que a release ainda é uma versão de teste e que contém o `app-release.apk`.
 2. Atualiza somente o estado da mesma release no GitHub de pré-lançamento para pública, sem compilar, substituir ou reenviar o APK.
-3. Mantém a mesma tag, arquivo APK, assinatura, código/nome de versão e notas da release.
+3. Confere o SHA-256 do `app-release.apk` apresentado no painel antes da publicação e verifica novamente que o mesmo asset e digest continuam anexados depois da promoção. Mantém a mesma tag, arquivo APK, assinatura, código/nome de versão e notas da release.
 4. Registra a publicação na coleção privada `publicReleases`.
 5. Envia uma notificação FCM ao tópico `retrogames-public` logo após a publicação.
 
