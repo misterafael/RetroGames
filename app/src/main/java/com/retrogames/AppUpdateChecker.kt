@@ -86,7 +86,7 @@ private fun fetchAvailableUpdate(
         val safeUrl = downloadUrl ?: return null
         AvailableUpdate(
             versionCode = selectedCode,
-            versionName = release.optString("name").ifBlank { release.optString("tag_name") },
+            versionName = release.optString("name").removePrefix("RetroGames ").ifBlank { release.optString("tag_name") },
             notes = release.optString("body").take(1000),
             downloadUrl = safeUrl
         )
