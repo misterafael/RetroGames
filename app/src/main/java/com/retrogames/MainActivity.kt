@@ -79,6 +79,7 @@ private fun RetroGamesApp() {
     var storageReady by remember { mutableStateOf(false) }
     var selectedGameForPlayer by remember { mutableStateOf<GameEntry?>(null) }
     var selectedPlatformId by remember { mutableStateOf<String?>(null) }
+    var showBetaAdmin by remember { mutableStateOf(false) }
 
     // Usa automaticamente o destino já configurado. Em instalações novas,
     // cria a estrutura interna sem pedir que a pessoa escolha ou gerencie pastas.
@@ -132,8 +133,13 @@ private fun RetroGamesApp() {
                 onBack = { selectedGameForPlayer = null; selectedPlatformId = null }
             )
         }
+    } else if (showBetaAdmin && BuildConfig.UPDATE_CHANNEL == "test") {
+        BetaAdminScreen(onBack = { showBetaAdmin = false })
     } else {
-        RetroGamesHome(onLaunchGame = { selectedGameForPlayer = it; selectedPlatformId = null })
+        RetroGamesHome(
+            onLaunchGame = { selectedGameForPlayer = it; selectedPlatformId = null },
+            onOpenBetaAdmin = if (BuildConfig.UPDATE_CHANNEL == "test") ({ showBetaAdmin = true }) else null
+        )
     }
 }
 
@@ -395,7 +401,10 @@ private fun StorageSummaryCard(title: String, count: Int, modifier: Modifier = M
     }
 }
 @Composable
-private fun RetroGamesHome(onLaunchGame: (GameEntry) -> Unit) {
+private fun RetroGamesHome(
+    onLaunchGame: (GameEntry) -> Unit,
+    onOpenBetaAdmin: (() -> Unit)? = null
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var refreshToken by remember { mutableStateOf(0) }
@@ -444,8 +453,13 @@ private fun RetroGamesHome(onLaunchGame: (GameEntry) -> Unit) {
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item {
-                Text("RETROGAMES", color = Color(0xFF72E0B5), fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("RETROGAMES", color = Color(0xFF72E0B5), fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold, letterSpacing = 3.sp, modifier = Modifier.weight(1f))
+                    if (onOpenBetaAdmin != null) {
+                        TextButton(onClick = onOpenBetaAdmin) { Text("Administração de teste") }
+                    }
+                }
             }
             item {
                 OutlinedTextField(
