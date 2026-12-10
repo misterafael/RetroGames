@@ -70,13 +70,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TEST_TAG: ${{ inputs.test_tag }}
-          APK_SHA256: ${{ env.APK_SHA256 }}
         run: |
           set -euo pipefail
           # Only the release visibility changes. The existing tag and uploaded APK asset remain untouched.
           gh release edit "$TEST_TAG" --prerelease=false
           RELEASE_JSON="$(gh release view "$TEST_TAG" --json tagName,isPrerelease,isDraft,assets)"
           echo "$RELEASE_JSON" > promoted-release.json
+          gh release download "$TEST_TAG" --pattern "*.apk" --dir ./after-promotion
+          PROMOTED_APK="$(find ./after-promotion -maxdepth 1 -type f -name "*.apk" -print -quit)"
+          test -n "$PROMOTED_APK"
+          PROMOTED_SHA256="$(sha256sum "$PROMOTED_APK" | cut -d" " -f1)"
+          test "$PROMOTED_SHA256" = "$APK_SHA256"
           python - <<'PY'
           import json
           import os
@@ -91,8 +95,8 @@ jobs:
           apks = [asset for asset in release.get("assets", []) if asset.get("name", "").lower().endswith(".apk")]
           if len(apks) != 1:
               sys.exit("O APK publicado não pôde ser confirmado.")
-          print("Versão pública confirmada; o APK existente não foi reconstruído nem substituído.")
-          print("SHA-256 do APK verificado antes da promoção: " + os.environ["APK_SHA256"])
+          print("Versão pública confirmada; o SHA-256 do APK após a promoção é idêntico ao verificado antes.")
+          print("SHA-256: " + os.environ["APK_SHA256"])
           PY
 
       - name: Report public release URL
