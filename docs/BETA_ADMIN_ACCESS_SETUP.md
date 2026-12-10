@@ -84,3 +84,20 @@ Projeto Firebase: `retrogames-30f92`.
 - O convite por si só nunca atribui `betaAdmin`.
 - A autorização é verificada no servidor, não apenas escondendo telas no app.
 - O acesso público não recebe permissões beta.
+
+## Publicação pública pelo painel administrativo
+
+O botão **Publicar versão pública** do canal de teste chama a função protegida `publishTestRelease`.
+A função exige conta autenticada, e-mail verificado e correspondência exata com `RETROGAMES_OWNER_EMAIL`.
+Ela valida a tag e o digest SHA-256 da release de teste e solicita ao GitHub Actions a execução manual do workflow `.github/workflows/promote-tested-release.yml`.
+
+Configure o segredo do Firebase Functions:
+
+- `RETROGAMES_GITHUB_TOKEN`: token fine-grained do GitHub para o repositório `misterafael/RetroGames`, com **Actions: write** e **Contents: read**. Não coloque esse token no APK nem no código Android.
+
+O workflow só promove a release de teste que corresponde ao tag e SHA-256 confirmados no painel. Ele não compila nem substitui o APK. Depois de confirmar que o arquivo público mantém o mesmo SHA-256, tenta enviar a notificação ao tópico `retrogames-public`.
+
+Para a notificação automática, mantenha o segredo de repositório `FIREBASE_SERVICE_ACCOUNT_JSON` configurado no GitHub Actions com permissão de envio pelo Firebase Cloud Messaging. Se esse segredo não estiver configurado, a publicação ainda poderá ser concluída, mas o workflow avisará que a notificação não foi enviada.
+
+Antes de disponibilizar o botão em produção, implante a função atualizada no Firebase:
+`firebase deploy --only functions:publishTestRelease`
